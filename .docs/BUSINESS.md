@@ -1,0 +1,50 @@
+# BUSINESS.md — Produto
+
+> **Status:** rascunho ativo · **Atualizado em:** 2026-12-09
+
+## 1. Problema
+
+Agentes customizados/personalizados ficam espalhados, sem um ponto central para cadastrar, executar, evoluir e validar. Isso dificulta controle, manutenção e confiança no uso desses agentes.
+
+## 2. Proposta de valor
+
+Oferecer uma plataforma única para gerenciar agentes privados/customizados, com operações básicas de ciclo de vida, execução e verificação.
+
+## 3. Público-alvo (inicial)
+
+- Pessoas/times que criam e mantêm agentes personalizados para uso próprio ou interno.
+
+## 4. Escopo inicial (MVP)
+
+- ✅ Cadastro de agente (API)
+- ✅ Listagem e consulta de agentes (API)
+- ✅ Atualização de agente (API)
+- ✅ Remoção de agente (API)
+- ⏳ Execução de agente (disparo mínimo por trigger webhook/cron implementado; contrato completo pendente)
+- ⏳ Verificação de agente (critério a definir em spec)
+
+> Status real do código: CRUD de agentes implementado na API com persistência PostgreSQL e triggers webhook/cron (spec 001). Execução avançada e verificação ainda pendentes.
+>
+> Jornada principal: **criar → executar → atualizar → verificar**. Listagem e
+> remoção completam o ciclo de vida.
+
+## 5. Conceitos principais
+
+- **Agent**: entidade configurável que representa um agente customizado/privado.
+- **Execution**: execução de um agente com uma entrada, produzindo um resultado (definição pendente).
+- **Verification**: checagem do estado/configuração do agente (definição pendente).
+
+## 6. Fora de escopo (por enquanto)
+
+- Marketplace público de agentes
+- Execução/orquestração complexa multiagente em produção (a execução individual está no MVP)
+- Multi-tenancy avançado
+- Billing
+
+## 7. Decisões de produto em aberto
+
+- Quais campos compõem o cadastro de um agente?
+- O que significa "executar" um agente e como o resultado é entregue (síncrono, streaming, assíncrono)?
+- O que significa "verificar" (validação estática, health check, teste de prompt/modelo)?
+- O sistema será single-user/local ou terá autenticação?
+- Quais integrações/model providers serão suportados?

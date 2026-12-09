@@ -1,0 +1,186 @@
+# ARCHITECTURE.md — Arquitetura
+
+> **Status:** ativo · **Atualizado em:** 2026-12-09
+
+Este documento descreve a estrutura do monorepo, a stack, o fluxo de dados alvo e as decisões arquiteturais do projeto.
+
+---
+
+## 1. Visão geral
+
+**multi-agents** é um monorepo para gerenciamento de agentes customizados, personalizados e privados. O sistema expõe uma API para as regras de negócio e uma interface web para operação do ciclo de vida dos agentes (criar, listar, atualizar, remover, executar e verificar).
+
+Estado atual:
+
+- ✅ Monorepo com Turborepo + Bun
+- ✅ `apps/api` com NestJS 12 (ESM) e observabilidade via `@nestjs/observe`
+- ✅ `packages/typescript-config` compartilhado (disponível; `apps/api` mantém `tsconfig` próprio com `strict`)
+- ✅ `packages/eslint-config` compartilhado
+- ✅ Domínio de agentes (CRUD + triggers webhook/cron + disparo mínimo via Mastra)
+- ✅ Persistência PostgreSQL (`pg` + migration SQL) para agentes
+- ⏳ `apps/web` com React + Vite
+- ⏳ Execução avançada/verificação de agente (histórico de runs, streaming, health check)
+
+---
+
+## 2. Estrutura do repositório
+
+```text
+.
+├── apps/
+│   ├── api/                 # NestJS — API do produto
+│   └── web/                 # React + Vite — interface web (planejado)
+├── packages/
+│   ├── eslint-config/       # Configurações ESLint compartilhadas
+│   └── typescript-config/   # Configurações TypeScript compartilhadas
+├── .docs/                   # Documentação do projeto (fonte de verdade)
+├── .specs/                  # Specs de features
+├── .plans/                  # Planos de execução
+├── scripts/                 # Scripts de suporte ao repositório
+├── turbo.json
+├── package.json
+└── bun.lock
+```
+
+Estrutura atual de `apps/api` (resumo):
+
+```text
+apps/api/
+├── migrations/
+│   └── 001_create_agents.sql
+├── scripts/
+│   └── migrate.mjs
+├── src/
+│   ├── main.ts
+│   ├── app.module.ts
+│   ├── app.controller.ts
+│   ├── app.service.ts
+│   └── modules/
+│       ├── database/
+│       │   ├── database.constants.ts
+│       │   └── database.module.ts
+│       └── agents/
+│           ├── agents.module.ts
+│           ├── agents.controller.ts
+│           ├── agent-webhooks.controller.ts
+│           ├── agents.service.ts
+│           ├── agents.repository.ts
+│           ├── agent-trigger.service.ts
+│           ├── agent-runtime.service.ts
+│           ├── agent.schema.ts
+│           └── agent.types.ts
+├── test/
+│   └── app.e2e-spec.ts
+├── nest-cli.json
+├── tsconfig.json
+├── vitest.config.ts
+└── vitest.config.e2e.ts
+```
+
+---
+
+## 3. Stack
+
+| Camada             | Tecnologia                               | Estado      |
+| ------------------ | ---------------------------------------- | ----------- |
+| Monorepo           | Turborepo 2 + Bun                        | ✅          |
+| API                | NestJS 12 + TypeScript (ESM)             | ✅          |
+| Web                | React + Vite                             | ⏳          |
+| Lint               | ESLint (config compartilhada) + Prettier | ✅          |
+| Tipagem            | TypeScript strict                        | ✅          |
+| Testes             | Vitest + Supertest (API)                 | ✅          |
+| Observabilidade    | `@nestjs/observe` (opcional)             | ✅          |
+| Git hooks          | Lefthook + lint-staged + commitlint      | ✅          |
+| Banco de dados     | PostgreSQL (`pg`)                        | ✅          |
+| Agendamento        | `@nestjs/schedule` (cron)                | ✅          |
+| Runtime de agentes | `@mastra/core`                           | ✅ (mínimo) |
+
+---
+
+## 4. Fluxo de dados alvo
+
+```text
+Usuário
+  ↓
+apps/web (React + Vite)
+  ↓ HTTP
+apps/api (NestJS)
+  ├── validação de entrada
+  ├── casos de uso / regras de negócio
+  └── persistência (PostgreSQL)
+```
+
+Fluxo atual do domínio de agentes:
+
+1. O usuário cria um agente com suas configurações.
+2. A API valida e persiste o agente no PostgreSQL.
+3. O usuário lista/consulta agentes existentes.
+4. O usuário atualiza ou remove agentes.
+5. O sistema reconcilia triggers (webhook/cron) em toda escrita/remoção.
+6. Um webhook ou cron dispara a execução mínima do agente via Mastra.
+7. O usuário solicita verificação do agente (definição pendente).
+
+> O fluxo de verificação permanece pendente. A execução atual é mínima (ack assíncrono no webhook, sem histórico de runs).
+
+---
+
+## 5. Configuração e ambiente
+
+Variáveis de ambiente relevantes:
+
+| Variável             | Uso                                                                  | Estado                                     |
+| -------------------- | -------------------------------------------------------------------- | ------------------------------------------ |
+| `PORT`               | Porta HTTP da API. Default do código: `3000`; `.env.example`: `3333` | ✅                                         |
+| `NODE_ENV`           | Ambiente de execução (`development` no exemplo)                      | ✅                                         |
+| `WEB_ORIGIN`         | Origem do web (`http://localhost:5173`) para CORS                    | ⏳ reservada; ainda não consumida pela API |
+| `DATABASE_URL`       | Conexão PostgreSQL da API                                            | ✅                                         |
+| `MASTRA_MODEL`       | Modelo usado pelo runtime Mastra (default: `openai/gpt-4o-mini`)     | ✅                                         |
+| `OPENAI_API_KEY`     | Chave do provider (quando o modelo exigir OpenAI)                    | ✅ conforme modelo                         |
+| `OBSERVE_APP_KEY`    | Chave do NestJS Observe                                              | ✅ opcional                                |
+| `OBSERVE_APP_SECRET` | Segredo do NestJS Observe                                            | ✅ opcional                                |
+
+- Crie `.env` a partir de `.env.example`; nunca versione `.env`.
+- O boot da API valida `DATABASE_URL`.
+- `WEB_ORIGIN` só deve ser consumida pela API quando o CORS for implementado.
+
+---
+
+## 6. Convenções de arquitetura
+
+- A API deve evoluir por **módulos/domínios** (vertical slices), evitando acoplamento entre features.
+- Cada fluxo deve ter fronteiras claras: entrada (controller/handler) → aplicação (caso de uso/serviço) → domínio/infra conforme a complexidade da feature.
+- Validação de entrada acontece na borda (DTO/schema).
+- Erros devem seguir contrato consistente e sem vazar detalhes internos.
+- Configuração sensível vem de variáveis de ambiente.
+- Não acople o web diretamente ao banco; todo acesso a dados passa pela API.
+
+---
+
+## 7. Decisões arquiteturais
+
+| Decisão                                     | Motivo                                                    | Estado      |
+| ------------------------------------------- | --------------------------------------------------------- | ----------- |
+| Monorepo com Turborepo + Bun                | Compartilhar código, cache e execução                     | ✅          |
+| API separada em NestJS 12 (ESM)             | Isolar regras de negócio do frontend                      | ✅          |
+| Web em React + Vite                         | Interface leve e rápida para operação do produto          | ⏳          |
+| TypeScript strict em todos os apps          | Segurança de tipos no monorepo                            | ✅          |
+| ESLint compartilhado em pacote              | Padronização de lint entre workspaces                     | ✅          |
+| PostgreSQL como fonte de verdade            | Persistência relacional simples para CRUD                 | ✅          |
+| `pg` + SQL migration simples                | Menor complexidade para v1; sem ORM pesado                | ✅          |
+| Mastra (`@mastra/core`) como runtime mínimo | Reaproveitar runtime de agente sem acoplar CRUD ao Mastra | ✅          |
+| `@nestjs/schedule` para cron                | Pacote first-party Nest para agendamento                  | ✅          |
+| Observabilidade com `@nestjs/observe`       | Traces, logs e métricas no scaffold da API                | ✅ opcional |
+
+---
+
+## 8. Decisões em aberto
+
+| Tema                  | Pergunta                                                                                 |
+| --------------------- | ---------------------------------------------------------------------------------------- |
+| Persistência avançada | Migrar para ORM/query builder first-party (Drizzle/TypeORM) ou manter `pg` + SQL?        |
+| Modelo de agente      | Quais campos adicionais entram após v1 (modelo, tools, status etc.)?                     |
+| Execução              | Como expor resultado completo da execução (síncrono, streaming, job, histórico de runs)? |
+| Verificação           | O que significa "verificar" um agente (ping, validação de config, execução de teste)?    |
+| Autenticação          | O projeto terá usuários/sessão ou será uso local/privado inicialmente?                   |
+| API contract          | REST versionado (`/api/v1`) ou outro padrão?                                             |
+| Web bootstrap         | O `apps/web` será criado com o template Vite React-TS padrão ou outro?                   |

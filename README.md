@@ -1,159 +1,135 @@
-# Turborepo starter
+# multi-agents
 
-This Turborepo starter is maintained by the Turborepo core team.
+Monorepo para gerenciamento de agentes customizados, personalizados e privados.
 
-## Using this example
+O projeto centraliza o ciclo de vida dos agentes: criação, listagem, atualização, remoção, execução e verificação.
 
-Run the following command:
+> **Estado:** CRUD de agentes implementado na API (spec 001) com PostgreSQL e triggers webhook/cron. O app web ainda não existe.
+>
+> A fonte de verdade do projeto está em [`.docs/`](./.docs/). Comece por [`.docs/AGENTS.md`](./.docs/AGENTS.md).
 
-```sh
-npx create-turbo@latest
-```
+---
 
-## What's inside?
+## Stack
 
-This Turborepo includes the following packages/apps:
+| Camada                 | Tecnologia                                              |
+| ---------------------- | ------------------------------------------------------- |
+| Monorepo               | Turborepo + Bun (Node >= 24)                            |
+| API                    | NestJS 12 + TypeScript (ESM)                            |
+| Web                    | React + Vite (planejado)                                |
+| Lint / formato / hooks | ESLint + Prettier + Lefthook + lint-staged + commitlint |
+| Testes                 | Vitest + Supertest (API)                                |
+| Observabilidade        | NestJS Observe (opcional)                               |
+| Banco de dados         | PostgreSQL (`pg`)                                       |
 
-### Apps and Packages
+---
 
-- `docs`: a [Next.js](https://nextjs.org/) app
-- `web`: another [Next.js](https://nextjs.org/) app
-- `@repo/ui`: a stub React component library shared by both `web` and `docs` applications
-- `@repo/eslint-config`: `eslint` configurations (includes `@next/eslint-plugin-next` and `eslint-config-prettier`)
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
+## Pré-requisitos
 
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
+- **Node.js** `>= 24`
+- **Bun** `1.4.4`
+- **PostgreSQL** (local ou remoto)
 
-### Utilities
+---
 
-This Turborepo has some additional tools already setup for you:
-
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
-
-### Build
-
-To build all apps and packages, run the following command:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
+## Setup
 
 ```sh
-cd my-turborepo
-turbo build
+bun install
+cp .env.example .env        # Linux/macOS
+# Copy-Item .env.example .env   # PowerShell
+# ajuste DATABASE_URL no .env
+bun run --filter=api db:migrate
+bun run dev
 ```
 
-Without global `turbo`, use your package manager:
+Variáveis em `.env.example`:
+
+| Variável         | Uso                                                           |
+| ---------------- | ------------------------------------------------------------- |
+| `PORT`           | Porta da API (`3333` no exemplo; default do código: `3000`)   |
+| `NODE_ENV`       | Ambiente (`development`)                                      |
+| `WEB_ORIGIN`     | Origem do web para CORS (`http://localhost:5173`) — reservada |
+| `DATABASE_URL`   | Conexão PostgreSQL                                            |
+| `MASTRA_MODEL`   | Modelo do runtime Mastra (default: `openai/gpt-4o-mini`)      |
+| `OPENAI_API_KEY` | Chave do provider (conforme modelo)                           |
+
+> As chaves do NestJS Observe (`OBSERVE_APP_KEY`/`OBSERVE_APP_SECRET`) são opcionais e gravadas por `npx @nestjs/observe link` em `apps/api`.
+
+---
+
+## Comandos
+
+Execute na raiz do monorepo:
+
+| Comando               | O que faz                                          |
+| --------------------- | -------------------------------------------------- |
+| `bun run dev`         | Sobe os apps em modo desenvolvimento               |
+| `bun run build`       | Build de todos os apps/pacotes via Turbo           |
+| `bun run lint`        | ESLint em todos os apps/pacotes                    |
+| `bun run lint:commit` | Valida a mensagem de commit (Conventional Commits) |
+| `bun run code:fix`    | ESLint `--fix` + Prettier                          |
+| `bun run format`      | Prettier em `**/*.{ts,tsx,md}`                     |
+| `bun run types:check` | Checagem de tipos                                  |
+| `bun run test`        | Testes                                             |
+| `bun run test:watch`  | Testes em modo watch                               |
+| `bun run test:e2e`    | Testes end-to-end                                  |
+
+> Use sempre `bun run <script>`. `bun test` e `bun build` são comandos nativos do Bun e **não** executam os scripts do monorepo.
+
+Executar em um pacote específico:
 
 ```sh
-cd my-turborepo
-npx turbo build
-bun exec turbo build
-bun exec turbo build
+bunx turbo run dev --filter=api
+bunx turbo run lint --filter=api --only
+bun run --filter=api db:migrate
 ```
 
-You can build a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+---
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
+## Commits
 
-```sh
-turbo build --filter=docs
+As mensagens seguem [Conventional Commits](https://www.conventionalcommits.org/):
+
+```text
+<tipo>(<escopo opcional>): <descrição no imperativo>
 ```
 
-Without global `turbo`:
+Tipos aceitos: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` e `revert`.
 
-```sh
-npx turbo build --filter=docs
-bun exec turbo build --filter=docs
-bun exec turbo build --filter=docs
+O hook `commit-msg` do Lefthook valida a mensagem com o **commitlint**.
+
+---
+
+## Estrutura
+
+```text
+.
+├── apps/
+│   ├── api/                 # NestJS (API)
+│   └── web/                 # React + Vite (planejado)
+├── packages/
+│   ├── eslint-config/       # Configurações ESLint compartilhadas
+│   └── typescript-config/   # Configurações TypeScript compartilhadas
+├── .docs/                   # Documentação do projeto
+├── .specs/                  # Specs de features
+├── .plans/                  # Planos de execução
+├── scripts/                 # Scripts de suporte
+├── turbo.json
+└── package.json
 ```
 
-### Develop
+---
 
-To develop all apps and packages, run the following command:
+## Documentação
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo dev
-```
-
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo dev
-bun exec turbo dev
-bun exec turbo dev
-```
-
-You can develop a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo dev --filter=web
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo dev --filter=web
-bun exec turbo dev --filter=web
-bun exec turbo dev --filter=web
-```
-
-### Remote Caching
-
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
-
-Turborepo can use a technique known as [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching) to share cache artifacts across machines, enabling you to share build caches with your team and CI/CD pipelines.
-
-By default, Turborepo will cache locally. To enable Remote Caching you will need an account with Vercel. If you don't have an account you can [create one](https://vercel.com/signup?utm_source=turborepo-examples), then enter the following commands:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo login
-```
-
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo login
-bun exec turbo login
-bun exec turbo login
-```
-
-This will authenticate the Turborepo CLI with your [Vercel account](https://vercel.com/docs/concepts/personal-accounts/overview).
-
-Next, you can link your Turborepo to your Remote Cache by running the following command from the root of your Turborepo:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo link
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo link
-bun exec turbo link
-bun exec turbo link
-```
-
-## Useful Links
-
-Learn more about the power of Turborepo:
-
-- [Tasks](https://turborepo.dev/docs/crafting-your-repository/running-tasks)
-- [Caching](https://turborepo.dev/docs/crafting-your-repository/caching)
-- [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching)
-- [Filtering](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters)
-- [Configuration Options](https://turborepo.dev/docs/reference/configuration)
-- [CLI Usage](https://turborepo.dev/docs/reference/command-line-reference)
+| Documento                                          | Conteúdo                       |
+| -------------------------------------------------- | ------------------------------ |
+| [`.docs/AGENTS.md`](./.docs/AGENTS.md)             | Guia para agentes de código    |
+| [`.docs/RULES.md`](./.docs/RULES.md)               | Regras do projeto              |
+| [`.docs/ARCHITECTURE.md`](./.docs/ARCHITECTURE.md) | Arquitetura e decisões         |
+| [`.docs/BUSINESS.md`](./.docs/BUSINESS.md)         | Produto e escopo               |
+| [`.docs/DEVELOPMENT.md`](./.docs/DEVELOPMENT.md)   | Padrões de desenvolvimento     |
+| [`.docs/QA.md`](./.docs/QA.md)                     | Verificação e DoD              |
+| [`.specs/README.md`](./.specs/README.md)           | Convenções e índice de specs   |
+| [`apps/api/AGENTS.md`](./apps/api/AGENTS.md)       | Orientações específicas da API |

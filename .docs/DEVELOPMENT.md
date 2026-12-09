@@ -1,0 +1,139 @@
+# DEVELOPMENT.md — Padrões de desenvolvimento
+
+> **Status:** ativo · **Atualizado em:** 2026-12-09
+
+Este documento define como implementar mudanças neste repositório.
+
+---
+
+## 1. Princípios
+
+- Prefira mudanças pequenas e reversíveis.
+- Mantenha consistência com o código existente.
+- Não introduza abstração sem necessidade real.
+- Trate entradas externas como não confiáveis.
+- Não exponha segredos em código, logs ou docs.
+
+---
+
+## 2. Monorepo e tooling
+
+- Gerenciador de pacotes: **Bun** (`bun install`).
+- Orquestração: **Turborepo** (`bun run <script>` na raiz).
+- Lint: ESLint com config compartilhada em `packages/eslint-config`.
+- Formatação: Prettier.
+- Tipagem: TypeScript (`types:check`).
+- Hooks: Lefthook + lint-staged + commitlint.
+
+Comandos principais (raiz):
+
+```sh
+bun install
+bun run dev
+bun run build
+bun run lint
+bun run code:fix
+bun run types:check
+bun run test
+bun run test:e2e
+bun run format
+bun run --filter=api db:migrate
+```
+
+> Use `bun run <script>`. Não use `bun test` para rodar os scripts do monorepo.
+> `bun run format` cobre `**/*.{ts,tsx,md}`; `bun run code:fix` aplica ESLint
+> `--fix` e Prettier também em JSON, CSS e YAML.
+
+---
+
+## 3. API (`apps/api`)
+
+- Framework: NestJS 12, em **ESM** (`"type": "module"`).
+- Imports relativos terminam em `.js`; use `import.meta.dirname` no lugar de
+  `__dirname`.
+- Validar entradas na borda (DTOs/pipes). O NestJS 12 suporta Zod/Standard Schema
+  sem exigir classes ou decorators.
+- Manter controllers/handlers finos; regras de negócio em serviços/casos de uso.
+- Erros devem ser previsíveis e sem detalhes internos (stack/SQL/segredos).
+- Ao adicionar endpoints, definir contrato (request/response/erros) na spec e na documentação.
+- Antes de adicionar uma biblioteca, verifique se existe um pacote first-party
+  do Nest para o caso (config, swagger, health, filas, etc.). Consulte
+  [`apps/api/AGENTS.md`](../apps/api/AGENTS.md).
+
+Estrutura esperada ao evoluir (por domínio):
+
+```text
+apps/api/src/modules/<domain>/
+  domain/
+  application/
+  infrastructure/
+  interface/
+```
+
+> A estrutura acima é o alvo para features de produto; não force para código de scaffold trivial.
+
+### Observabilidade
+
+- O scaffold usa `@nestjs/observe` (`ObserveModule` em `app.module.ts`).
+- As chaves vêm de `OBSERVE_APP_KEY` e `OBSERVE_APP_SECRET`, gravadas por
+  `npx @nestjs/observe link` dentro de `apps/api`.
+- Sem `OBSERVE_APP_KEY`, a API não envia telemetria.
+- Nunca escreva as chaves manualmente em código, docs ou Git.
+
+---
+
+## 4. Web (`apps/web`, planejado)
+
+- Stack definida: React + Vite + TypeScript.
+- Ainda não existe no repositório; não presuma scripts ou pastas do web.
+- Separar componentes de UI, estado e acesso à API.
+- Texto de interface em en-US.
+- Garantir acessibilidade básica (teclado, labels, foco, contraste).
+
+---
+
+## 5. Testes
+
+- API: Vitest + Supertest (não Jest). Mocks usam `vi.fn()`.
+- Testes unitários ficam ao lado do código (`*.spec.ts`); e2e em
+  `apps/api/test/` (`*.e2e-spec.ts`).
+- Toda mudança de comportamento deve ter teste cobrindo caso de sucesso e falha relevante.
+- Não use testes frágeis acoplados a detalhes de implementação sem necessidade.
+
+Comandos úteis:
+
+```sh
+bun run test
+bun run test:e2e
+bun run --filter=api test
+bun run --filter=api test:cov
+bunx turbo run test --filter=api
+```
+
+---
+
+## 6. Convenções
+
+- Nomes de arquivos e identificadores em inglês.
+- Commits no padrão Conventional Commits.
+- Documentação interna em PT-BR.
+- Não adicionar dependências sem justificar no plano/relatório.
+
+---
+
+## 7. Variáveis de ambiente
+
+- Use `.env` local (não versionado) baseado em `.env.example`.
+- Nunca commite segredos.
+- Valide variáveis obrigatórias no boot da aplicação quando forem introduzidas.
+
+| Variável             | Uso                         | Observação                                                  |
+| -------------------- | --------------------------- | ----------------------------------------------------------- |
+| `PORT`               | Porta HTTP da API           | Código usa `3000` por default; `.env.example` define `3333` |
+| `NODE_ENV`           | Ambiente de execução        | `development` no exemplo                                    |
+| `WEB_ORIGIN`         | Origem do web para CORS     | Reservada; CORS ainda não implementado                      |
+| `DATABASE_URL`       | Conexão PostgreSQL          | Obrigatória no boot da API                                  |
+| `MASTRA_MODEL`       | Modelo do runtime Mastra    | Default: `openai/gpt-4o-mini`                               |
+| `OPENAI_API_KEY`     | Chave do provider do modelo | Obrigatória conforme modelo escolhido                       |
+| `OBSERVE_APP_KEY`    | Chave do NestJS Observe     | Opcional; gravada por `npx @nestjs/observe link`            |
+| `OBSERVE_APP_SECRET` | Segredo do NestJS Observe   | Opcional; nunca versionar                                   |

@@ -1,0 +1,71 @@
+import { z } from 'zod';
+
+const cronExpressionSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine(
+    (value) => value.split(/\s+/).length >= 5 && value.split(/\s+/).length <= 6,
+    {
+      message: 'cron expression must have 5 or 6 fields',
+    },
+  );
+
+export const agentTriggerInputSchema = z
+  .object({
+    webhook: z
+      .object({
+        enabled: z.boolean(),
+      })
+      .strict()
+      .optional(),
+    cron: z
+      .object({
+        enabled: z.boolean(),
+        expression: cronExpressionSchema,
+      })
+      .strict()
+      .optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (!value.webhook && !value.cron) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'trigger must include webhook or cron configuration',
+        path: [],
+      });
+    }
+
+    if (value.webhook?.enabled === false && value.cron?.enabled === false) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'at least one trigger must be enabled',
+        path: [],
+      });
+    }
+  });
+
+export const createAgentSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    description: z.string().trim().max(2000).nullable().optional(),
+    instructions: z.string().trim().min(1).max(20000),
+    trigger: agentTriggerInputSchema.nullable().optional(),
+  })
+  .strict();
+
+export const updateAgentSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120).optional(),
+    description: z.string().trim().max(2000).nullable().optional(),
+    instructions: z.string().trim().min(1).max(20000).optional(),
+    trigger: agentTriggerInputSchema.nullable().optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: 'at least one field must be provided',
+  });
+
+export type CreateAgentSchema = z.infer<typeof createAgentSchema>;
+export type UpdateAgentSchema = z.infer<typeof updateAgentSchema>;

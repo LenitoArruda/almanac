@@ -1,0 +1,217 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { validateCronExpression } from 'cron';
+import { createAgentSchema, updateAgentSchema } from './agent.schema.js';
+import type {
+  AgentRecord,
+  AgentResponse,
+  AgentTrigger,
+  AgentTriggerInput,
+  CreateAgentInput,
+  UpdateAgentInput,
+} from './agent.types.js';
+import { toAgentResponse } from './agent.types.js';
+import { AgentsRepository } from './agents.repository.js';
+import { AgentTriggerService } from './agent-trigger.service.js';
+
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === '23505'
+  );
+}
+
+function normalizeName(name: string): string {
+  return name.trim();
+}
+
+function validateCronExpressionOrThrow(expression: string): void {
+  const result = validateCronExpression(expression);
+  if (!result.valid) {
+    throw new BadRequestException('Invalid cron expression');
+  }
+}
+
+function buildTrigger(
+  input: AgentTriggerInput | null | undefined,
+  existing: AgentTrigger | null,
+): { trigger: AgentTrigger | null; webhookToken: string | null } {
+  if (input === undefined) {
+    return {
+      trigger: existing,
+      webhookToken: existing?.webhook?.token ?? null,
+    };
+  }
+
+  if (input === null) {
+    return { trigger: null, webhookToken: null };
+  }
+
+  const trigger: AgentTrigger = {};
+
+  if (input.webhook?.enabled) {
+    trigger.webhook = {
+      enabled: true,
+      token: existing?.webhook?.token ?? randomUUID(),
+    };
+  }
+
+  if (input.cron?.enabled) {
+    validateCronExpressionOrThrow(input.cron.expression);
+    trigger.cron = {
+      enabled: true,
+      expression: input.cron.expression.trim(),
+    };
+  }
+
+  if (!trigger.webhook && !trigger.cron) {
+    return { trigger: null, webhookToken: null };
+  }
+
+  return { trigger, webhookToken: trigger.webhook?.token ?? null };
+}
+
+@Injectable()
+export class AgentsService {
+  constructor(
+    private readonly agentsRepository: AgentsRepository,
+    private readonly agentTriggerService: AgentTriggerService,
+  ) {}
+
+  async create(payload: unknown): Promise<AgentResponse> {
+    const parsed = createAgentSchema.safeParse(payload);
+    if (!parsed.success) {
+      throw new BadRequestException({
+        message: 'Invalid agent payload',
+        errors: parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      });
+    }
+
+    const data: CreateAgentInput = parsed.data;
+    const name = normalizeName(data.name);
+    const { trigger, webhookToken } = buildTrigger(data.trigger, null);
+
+    try {
+      const record = await this.agentsRepository.create({
+        id: randomUUID(),
+        name,
+        description: data.description?.trim() || null,
+        instructions: data.instructions.trim(),
+        trigger,
+        webhookToken,
+      });
+
+      this.agentTriggerService.syncAgentTriggers(record);
+      return toAgentResponse(record);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ConflictException('Agent name already exists');
+      }
+      throw error;
+    }
+  }
+
+  async findAll(): Promise<AgentResponse[]> {
+    const records = await this.agentsRepository.findAll();
+    return records.map(toAgentResponse);
+  }
+
+  async findOne(id: string): Promise<AgentResponse> {
+    const record = await this.getRecordOrThrow(id);
+    return toAgentResponse(record);
+  }
+
+  async update(id: string, payload: unknown): Promise<AgentResponse> {
+    const parsed = updateAgentSchema.safeParse(payload);
+    if (!parsed.success) {
+      throw new BadRequestException({
+        message: 'Invalid agent payload',
+        errors: parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      });
+    }
+
+    const existing = await this.getRecordOrThrow(id);
+    const data: UpdateAgentInput = parsed.data;
+
+    const nextName =
+      data.name !== undefined ? normalizeName(data.name) : existing.name;
+    const nextDescription =
+      data.description !== undefined
+        ? data.description?.trim() || null
+        : existing.description;
+    const nextInstructions =
+      data.instructions !== undefined
+        ? data.instructions.trim()
+        : existing.instructions;
+    const { trigger, webhookToken } = buildTrigger(
+      data.trigger,
+      existing.trigger,
+    );
+
+    try {
+      const updated = await this.agentsRepository.update(id, {
+        name: nextName,
+        description: nextDescription,
+        instructions: nextInstructions,
+        trigger,
+        webhookToken,
+      });
+
+      if (!updated) {
+        throw new NotFoundException('Agent not found');
+      }
+
+      this.agentTriggerService.syncAgentTriggers(updated);
+      return toAgentResponse(updated);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ConflictException('Agent name already exists');
+      }
+      throw error;
+    }
+  }
+
+  async remove(id: string): Promise<void> {
+    this.assertUuid(id);
+    const deleted = await this.agentsRepository.delete(id);
+    if (!deleted) {
+      throw new NotFoundException('Agent not found');
+    }
+
+    this.agentTriggerService.removeAgentTriggers(id);
+  }
+
+  async findByWebhookToken(token: string): Promise<AgentRecord | null> {
+    return this.agentsRepository.findByWebhookToken(token);
+  }
+
+  private async getRecordOrThrow(id: string): Promise<AgentRecord> {
+    this.assertUuid(id);
+    const record = await this.agentsRepository.findById(id);
+    if (!record) {
+      throw new NotFoundException('Agent not found');
+    }
+    return record;
+  }
+
+  private assertUuid(id: string): void {
+    const uuidRegex =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(id)) {
+      throw new NotFoundException('Agent not found');
+    }
+  }
+}
