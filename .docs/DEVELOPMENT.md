@@ -37,7 +37,7 @@ bun run types:check
 bun run test
 bun run test:e2e
 bun run format
-bun run --filter=api db:migrate
+bun run --filter=api db:migrate   # aplica todas as migrations em ordem (idempotentes)
 ```
 
 > Use `bun run <script>`. Não use `bun test` para rodar os scripts do monorepo.
@@ -82,13 +82,18 @@ apps/api/src/modules/<domain>/
 
 ---
 
-## 4. Web (`apps/web`, planejado)
+## 4. Web (`apps/web`)
 
-- Stack definida: React + Vite + TypeScript.
-- Ainda não existe no repositório; não presuma scripts ou pastas do web.
-- Separar componentes de UI, estado e acesso à API.
-- Texto de interface em en-US.
-- Garantir acessibilidade básica (teclado, labels, foco, contraste).
+- Stack: React 19 + Vite + TypeScript strict, Tailwind CSS v4, componentes no padrão shadcn/ui (`src/components/ui`), React Router, TanStack Query, React Hook Form + zod.
+- Estrutura: `src/lib/api` (cliente tipado), `src/hooks` (react-query), `src/components`, `src/pages`, `src/lib` (regras puras, testadas).
+- Scripts: `dev`, `build`, `lint`, `types:check`, `test`, `test:watch` (via `bun run <script>` na raiz ou `--filter=web`).
+- Config: `VITE_API_URL` em `apps/web/.env` (ver `.env.example`).
+- Saída de agentes é renderizada pelo componente `Markdown` (`react-markdown` + `remark-gfm` + `rehype-highlight`); nunca use `dangerouslySetInnerHTML` para conteúdo de modelo.
+- Tokens de cor em `src/index.css` (`:root` claro, `.dark` escuro); não use cores fora dos tokens.
+- Estado do app apenas em memória; só a preferência de tema vai para `localStorage` (chave `theme`). Nunca persista instruções, tokens ou payloads.
+- Nunca registre o token de webhook em log; mensagens de erro não incluem URLs.
+- Texto de interface em en-US; acessibilidade: teclado, labels, foco visível, contraste AA.
+- Testes: Vitest + Testing Library + MSW (`onUnhandledFrame: 'error'`); a URL da API nos testes é `http://api.test`.
 
 ---
 
@@ -127,13 +132,14 @@ bunx turbo run test --filter=api
 - Nunca commite segredos.
 - Valide variáveis obrigatórias no boot da aplicação quando forem introduzidas.
 
-| Variável             | Uso                         | Observação                                                  |
-| -------------------- | --------------------------- | ----------------------------------------------------------- |
-| `PORT`               | Porta HTTP da API           | Código usa `3000` por default; `.env.example` define `3333` |
-| `NODE_ENV`           | Ambiente de execução        | `development` no exemplo                                    |
-| `WEB_ORIGIN`         | Origem do web para CORS     | Reservada; CORS ainda não implementado                      |
-| `DATABASE_URL`       | Conexão PostgreSQL          | Obrigatória no boot da API                                  |
-| `MASTRA_MODEL`       | Modelo do runtime Mastra    | Default: `openai/gpt-4o-mini`                               |
-| `OPENAI_API_KEY`     | Chave do provider do modelo | Obrigatória conforme modelo escolhido                       |
-| `OBSERVE_APP_KEY`    | Chave do NestJS Observe     | Opcional; gravada por `npx @nestjs/observe link`            |
-| `OBSERVE_APP_SECRET` | Segredo do NestJS Observe   | Opcional; nunca versionar                                   |
+| Variável             | Uso                          | Observação                                                  |
+| -------------------- | ---------------------------- | ----------------------------------------------------------- |
+| `PORT`               | Porta HTTP da API            | Código usa `3000` por default; `.env.example` define `3333` |
+| `NODE_ENV`           | Ambiente de execução         | `development` no exemplo                                    |
+| `WEB_ORIGIN`         | Origem do web para CORS      | Obrigatória para o web funcionar; sem ela o CORS fica off   |
+| `VITE_API_URL`       | URL da API (workspace `web`) | Obrigatória no web; definida em `apps/web/.env`             |
+| `DATABASE_URL`       | Conexão PostgreSQL           | Obrigatória no boot da API                                  |
+| `MASTRA_MODEL`       | Modelo do runtime Mastra     | Default: `openai/gpt-4o-mini`                               |
+| `OPENAI_API_KEY`     | Chave do provider do modelo  | Obrigatória conforme modelo escolhido                       |
+| `OBSERVE_APP_KEY`    | Chave do NestJS Observe      | Opcional; gravada por `npx @nestjs/observe link`            |
+| `OBSERVE_APP_SECRET` | Segredo do NestJS Observe    | Opcional; nunca versionar                                   |

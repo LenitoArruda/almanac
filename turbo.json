@@ -9,7 +9,8 @@
     "NODE_ENV",
     "OBSERVE_APP_KEY",
     "OBSERVE_APP_SECRET",
-    "WEB_ORIGIN"
+    "WEB_ORIGIN",
+    "VITE_API_URL"
   ],
   "tasks": {
     "build": {

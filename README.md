@@ -1,34 +1,35 @@
-# multi-agents
+# Almanac — multi-agents
 
-Monorepo para gerenciamento de agentes customizados, personalizados e privados.
+A monorepo for managing custom, personalized and private AI agents.
 
-O projeto centraliza o ciclo de vida dos agentes: criação, listagem, atualização, remoção, execução e verificação.
+The project centralizes the whole agent lifecycle: create, list, update, delete, run and verify.
 
-> **Estado:** CRUD de agentes implementado na API (spec 001) com PostgreSQL e triggers webhook/cron. O app web ainda não existe.
+> **Status:** Agent CRUD is implemented in the API (PostgreSQL, webhook and cron triggers), along with model settings, agent runs and tools. The web console (`apps/web`) drives the full agent lifecycle from the browser.
 >
-> A fonte de verdade do projeto está em [`.docs/`](./.docs/). Comece por [`.docs/AGENTS.md`](./.docs/AGENTS.md).
+> The project's source of truth lives in [`.docs/`](./.docs/). Start with [`.docs/AGENTS.md`](./.docs/AGENTS.md).
 
 ---
 
 ## Stack
 
-| Camada                 | Tecnologia                                              |
-| ---------------------- | ------------------------------------------------------- |
-| Monorepo               | Turborepo + Bun (Node >= 24)                            |
-| API                    | NestJS 12 + TypeScript (ESM)                            |
-| Web                    | React + Vite (planejado)                                |
-| Lint / formato / hooks | ESLint + Prettier + Lefthook + lint-staged + commitlint |
-| Testes                 | Vitest + Supertest (API)                                |
-| Observabilidade        | NestJS Observe (opcional)                               |
-| Banco de dados         | PostgreSQL (`pg`)                                       |
+| Layer                 | Technology                                                      |
+| --------------------- | --------------------------------------------------------------- |
+| Monorepo              | Turborepo + Bun (Node >= 24)                                    |
+| API                   | NestJS 12 + TypeScript (ESM)                                    |
+| Web                   | React + Vite + Tailwind + shadcn/ui                             |
+| Lint / format / hooks | ESLint + Prettier + Lefthook + lint-staged + commitlint         |
+| Tests                 | Vitest + Supertest (API) · Vitest + Testing Library + MSW (web) |
+| Observability         | NestJS Observe (optional)                                       |
+| Database              | PostgreSQL (`pg`)                                               |
+| Agent runtime         | Mastra                                                          |
 
 ---
 
-## Pré-requisitos
+## Prerequisites
 
 - **Node.js** `>= 24`
 - **Bun** `1.4.4`
-- **PostgreSQL** (local ou remoto)
+- **PostgreSQL** (local or remote)
 
 ---
 
@@ -38,46 +39,54 @@ O projeto centraliza o ciclo de vida dos agentes: criação, listagem, atualiza�
 bun install
 cp .env.example .env        # Linux/macOS
 # Copy-Item .env.example .env   # PowerShell
-# ajuste DATABASE_URL no .env
+# set DATABASE_URL in .env
 bun run --filter=api db:migrate
 bun run dev
 ```
 
-Variáveis em `.env.example`:
+Variables in `.env.example`:
 
-| Variável         | Uso                                                           |
-| ---------------- | ------------------------------------------------------------- |
-| `PORT`           | Porta da API (`3333` no exemplo; default do código: `3000`)   |
-| `NODE_ENV`       | Ambiente (`development`)                                      |
-| `WEB_ORIGIN`     | Origem do web para CORS (`http://localhost:5173`) — reservada |
-| `DATABASE_URL`   | Conexão PostgreSQL                                            |
-| `MASTRA_MODEL`   | Modelo do runtime Mastra (default: `openai/gpt-4o-mini`)      |
-| `OPENAI_API_KEY` | Chave do provider (conforme modelo)                           |
+| Variable         | Purpose                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------ |
+| `PORT`           | API port (`3333` in the example; code default: `3000`)                               |
+| `NODE_ENV`       | Environment (`development`)                                                          |
+| `WEB_ORIGIN`     | Web origin allowed by the API's CORS (`http://localhost:5173`); unset disables CORS  |
+| `DATABASE_URL`   | PostgreSQL connection string                                                         |
+| `MASTRA_MODEL`   | Mastra runtime model (default: `openai/gpt-4o-mini`)                                 |
+| `OPENAI_API_KEY` | Provider key (depends on the model); required to run agents (`POST /agents/:id/run`) |
 
-> As chaves do NestJS Observe (`OBSERVE_APP_KEY`/`OBSERVE_APP_SECRET`) são opcionais e gravadas por `npx @nestjs/observe link` em `apps/api`.
+The web app uses `apps/web/.env` (copy from `apps/web/.env.example`):
+
+| Variable       | Purpose                                               |
+| -------------- | ----------------------------------------------------- |
+| `VITE_API_URL` | API base URL (required; e.g. `http://localhost:3333`) |
+
+The web app runs at `http://localhost:5173` (`bun run dev`); the API needs `WEB_ORIGIN=http://localhost:5173`.
+
+> The NestJS Observe keys (`OBSERVE_APP_KEY` / `OBSERVE_APP_SECRET`) are optional and written by `npx @nestjs/observe link` in `apps/api`.
 
 ---
 
-## Comandos
+## Commands
 
-Execute na raiz do monorepo:
+Run from the monorepo root:
 
-| Comando               | O que faz                                          |
+| Command               | What it does                                       |
 | --------------------- | -------------------------------------------------- |
-| `bun run dev`         | Sobe os apps em modo desenvolvimento               |
-| `bun run build`       | Build de todos os apps/pacotes via Turbo           |
-| `bun run lint`        | ESLint em todos os apps/pacotes                    |
-| `bun run lint:commit` | Valida a mensagem de commit (Conventional Commits) |
+| `bun run dev`         | Start the apps in development mode                 |
+| `bun run build`       | Build all apps/packages via Turbo                  |
+| `bun run lint`        | ESLint across all apps/packages                    |
+| `bun run lint:commit` | Validate the commit message (Conventional Commits) |
 | `bun run code:fix`    | ESLint `--fix` + Prettier                          |
-| `bun run format`      | Prettier em `**/*.{ts,tsx,md}`                     |
-| `bun run types:check` | Checagem de tipos                                  |
-| `bun run test`        | Testes                                             |
-| `bun run test:watch`  | Testes em modo watch                               |
-| `bun run test:e2e`    | Testes end-to-end                                  |
+| `bun run format`      | Prettier on `**/*.{ts,tsx,md}`                     |
+| `bun run types:check` | Type checking                                      |
+| `bun run test`        | Tests                                              |
+| `bun run test:watch`  | Tests in watch mode                                |
+| `bun run test:e2e`    | End-to-end tests                                   |
 
-> Use sempre `bun run <script>`. `bun test` e `bun build` são comandos nativos do Bun e **não** executam os scripts do monorepo.
+> Always use `bun run <script>`. `bun test` and `bun build` are native Bun commands and do **not** run the monorepo scripts.
 
-Executar em um pacote específico:
+Run in a specific package:
 
 ```sh
 bunx turbo run dev --filter=api
@@ -89,47 +98,47 @@ bun run --filter=api db:migrate
 
 ## Commits
 
-As mensagens seguem [Conventional Commits](https://www.conventionalcommits.org/):
+Messages follow [Conventional Commits](https://www.conventionalcommits.org/):
 
 ```text
-<tipo>(<escopo opcional>): <descrição no imperativo>
+<type>(<optional scope>): <imperative description>
 ```
 
-Tipos aceitos: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` e `revert`.
+Accepted types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` and `revert`.
 
-O hook `commit-msg` do Lefthook valida a mensagem com o **commitlint**.
+The Lefthook `commit-msg` hook validates the message with **commitlint**.
 
 ---
 
-## Estrutura
+## Structure
 
 ```text
 .
 ├── apps/
-│   ├── api/                 # NestJS (API)
-│   └── web/                 # React + Vite (planejado)
+│   ├── api/                 # NestJS API
+│   └── web/                 # React + Vite agent console
 ├── packages/
-│   ├── eslint-config/       # Configurações ESLint compartilhadas
-│   └── typescript-config/   # Configurações TypeScript compartilhadas
-├── .docs/                   # Documentação do projeto
-├── .specs/                  # Specs de features
-├── .plans/                  # Planos de execução
-├── scripts/                 # Scripts de suporte
+│   ├── eslint-config/       # Shared ESLint configs
+│   └── typescript-config/   # Shared TypeScript configs
+├── .docs/                   # Project documentation
+├── .specs/                  # Feature specs
+├── .plans/                  # Execution plans
+├── scripts/                 # Support scripts
 ├── turbo.json
 └── package.json
 ```
 
 ---
 
-## Documentação
+## Documentation
 
-| Documento                                          | Conteúdo                       |
-| -------------------------------------------------- | ------------------------------ |
-| [`.docs/AGENTS.md`](./.docs/AGENTS.md)             | Guia para agentes de código    |
-| [`.docs/RULES.md`](./.docs/RULES.md)               | Regras do projeto              |
-| [`.docs/ARCHITECTURE.md`](./.docs/ARCHITECTURE.md) | Arquitetura e decisões         |
-| [`.docs/BUSINESS.md`](./.docs/BUSINESS.md)         | Produto e escopo               |
-| [`.docs/DEVELOPMENT.md`](./.docs/DEVELOPMENT.md)   | Padrões de desenvolvimento     |
-| [`.docs/QA.md`](./.docs/QA.md)                     | Verificação e DoD              |
-| [`.specs/README.md`](./.specs/README.md)           | Convenções e índice de specs   |
-| [`apps/api/AGENTS.md`](./apps/api/AGENTS.md)       | Orientações específicas da API |
+| Document                                           | Content                    |
+| -------------------------------------------------- | -------------------------- |
+| [`.docs/AGENTS.md`](./.docs/AGENTS.md)             | Guide for coding agents    |
+| [`.docs/RULES.md`](./.docs/RULES.md)               | Project rules              |
+| [`.docs/ARCHITECTURE.md`](./.docs/ARCHITECTURE.md) | Architecture and decisions |
+| [`.docs/BUSINESS.md`](./.docs/BUSINESS.md)         | Product and scope          |
+| [`.docs/DEVELOPMENT.md`](./.docs/DEVELOPMENT.md)   | Development standards      |
+| [`.docs/QA.md`](./.docs/QA.md)                     | Verification and DoD       |
+| [`.specs/README.md`](./.specs/README.md)           | Spec conventions and index |
+| [`apps/api/AGENTS.md`](./apps/api/AGENTS.md)       | API-specific guidance      |

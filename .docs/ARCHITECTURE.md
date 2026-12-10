@@ -18,7 +18,10 @@ Estado atual:
 - ✅ `packages/eslint-config` compartilhado
 - ✅ Domínio de agentes (CRUD + triggers webhook/cron + disparo mínimo via Mastra)
 - ✅ Persistência PostgreSQL (`pg` + migration SQL) para agentes
-- ⏳ `apps/web` com React + Vite
+- ✅ `apps/web` com React + Vite + Tailwind + shadcn/ui (console de agentes, spec 002)
+- ✅ CORS na API restrito à origem `WEB_ORIGIN`
+- ✅ Modelo/temperatura/status por agente, execução manual síncrona (`POST /agents/:id/run`) e histórico de runs persistido (`GET /agents/:id/runs`, spec 003)
+- ✅ Tools de agentes: registro central (`GET /tools`), habilitação por agente e tool `get_temperature` via Open-Meteo (spec 004)
 - ⏳ Execução avançada/verificação de agente (histórico de runs, streaming, health check)
 
 ---
@@ -29,7 +32,7 @@ Estado atual:
 .
 ├── apps/
 │   ├── api/                 # NestJS — API do produto
-│   └── web/                 # React + Vite — interface web (planejado)
+│   └── web/                 # React + Vite — console de agentes (spec 002)
 ├── packages/
 │   ├── eslint-config/       # Configurações ESLint compartilhadas
 │   └── typescript-config/   # Configurações TypeScript compartilhadas
@@ -47,7 +50,10 @@ Estrutura atual de `apps/api` (resumo):
 ```text
 apps/api/
 ├── migrations/
-│   └── 001_create_agents.sql
+│   ├── 001_create_agents.sql
+│   ├── 002_add_agent_model_settings.sql
+│   ├── 003_create_agent_runs.sql
+│   └── 004_add_agent_tools.sql
 ├── scripts/
 │   └── migrate.mjs
 ├── src/
@@ -65,6 +71,8 @@ apps/api/
 │           ├── agent-webhooks.controller.ts
 │           ├── agents.service.ts
 │           ├── agents.repository.ts
+│           ├── agent-runs.repository.ts
+│           ├── agent-runs.controller.ts
 │           ├── agent-trigger.service.ts
 │           ├── agent-runtime.service.ts
 │           ├── agent.schema.ts
@@ -85,7 +93,8 @@ apps/api/
 | ------------------ | ---------------------------------------- | ----------- |
 | Monorepo           | Turborepo 2 + Bun                        | ✅          |
 | API                | NestJS 12 + TypeScript (ESM)             | ✅          |
-| Web                | React + Vite                             | ⏳          |
+| Web                | React + Vite + Tailwind + shadcn/ui      | ✅          |
+| Testes (web)       | Vitest + Testing Library + MSW           | ✅          |
 | Lint               | ESLint (config compartilhada) + Prettier | ✅          |
 | Tipagem            | TypeScript strict                        | ✅          |
 | Testes             | Vitest + Supertest (API)                 | ✅          |
@@ -128,20 +137,21 @@ Fluxo atual do domínio de agentes:
 
 Variáveis de ambiente relevantes:
 
-| Variável             | Uso                                                                  | Estado                                     |
-| -------------------- | -------------------------------------------------------------------- | ------------------------------------------ |
-| `PORT`               | Porta HTTP da API. Default do código: `3000`; `.env.example`: `3333` | ✅                                         |
-| `NODE_ENV`           | Ambiente de execução (`development` no exemplo)                      | ✅                                         |
-| `WEB_ORIGIN`         | Origem do web (`http://localhost:5173`) para CORS                    | ⏳ reservada; ainda não consumida pela API |
-| `DATABASE_URL`       | Conexão PostgreSQL da API                                            | ✅                                         |
-| `MASTRA_MODEL`       | Modelo usado pelo runtime Mastra (default: `openai/gpt-4o-mini`)     | ✅                                         |
-| `OPENAI_API_KEY`     | Chave do provider (quando o modelo exigir OpenAI)                    | ✅ conforme modelo                         |
-| `OBSERVE_APP_KEY`    | Chave do NestJS Observe                                              | ✅ opcional                                |
-| `OBSERVE_APP_SECRET` | Segredo do NestJS Observe                                            | ✅ opcional                                |
+| Variável             | Uso                                                                                      | Estado                                      |
+| -------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `PORT`               | Porta HTTP da API. Default do código: `3000`; `.env.example`: `3333`                     | ✅                                          |
+| `NODE_ENV`           | Ambiente de execução (`development` no exemplo)                                          | ✅                                          |
+| `WEB_ORIGIN`         | Origem do web (`http://localhost:5173`) para CORS                                        | ✅ CORS da API (sem ela, CORS desabilitado) |
+| `DATABASE_URL`       | Conexão PostgreSQL da API                                                                | ✅                                          |
+| `MASTRA_MODEL`       | Modelo padrão de novos agentes (default: `openai/gpt-4o-mini`); cada agente guarda o seu | ✅                                          |
+| `OPENAI_API_KEY`     | Chave do provider (quando o modelo exigir OpenAI)                                        | ✅ conforme modelo                          |
+| `OBSERVE_APP_KEY`    | Chave do NestJS Observe                                                                  | ✅ opcional                                 |
+| `OBSERVE_APP_SECRET` | Segredo do NestJS Observe                                                                | ✅ opcional                                 |
 
 - Crie `.env` a partir de `.env.example`; nunca versione `.env`.
 - O boot da API valida `DATABASE_URL`.
-- `WEB_ORIGIN` só deve ser consumida pela API quando o CORS for implementado.
+- A API habilita CORS apenas para a origem de `WEB_ORIGIN` (sem credenciais); sem a variável, CORS fica desabilitado.
+- O web lê `VITE_API_URL` (`apps/web/.env`, ver `apps/web/.env.example`); sem ela o app mostra um erro de configuração explícito.
 
 ---
 
@@ -158,18 +168,20 @@ Variáveis de ambiente relevantes:
 
 ## 7. Decisões arquiteturais
 
-| Decisão                                     | Motivo                                                    | Estado      |
-| ------------------------------------------- | --------------------------------------------------------- | ----------- |
-| Monorepo com Turborepo + Bun                | Compartilhar código, cache e execução                     | ✅          |
-| API separada em NestJS 12 (ESM)             | Isolar regras de negócio do frontend                      | ✅          |
-| Web em React + Vite                         | Interface leve e rápida para operação do produto          | ⏳          |
-| TypeScript strict em todos os apps          | Segurança de tipos no monorepo                            | ✅          |
-| ESLint compartilhado em pacote              | Padronização de lint entre workspaces                     | ✅          |
-| PostgreSQL como fonte de verdade            | Persistência relacional simples para CRUD                 | ✅          |
-| `pg` + SQL migration simples                | Menor complexidade para v1; sem ORM pesado                | ✅          |
-| Mastra (`@mastra/core`) como runtime mínimo | Reaproveitar runtime de agente sem acoplar CRUD ao Mastra | ✅          |
-| `@nestjs/schedule` para cron                | Pacote first-party Nest para agendamento                  | ✅          |
-| Observabilidade com `@nestjs/observe`       | Traces, logs e métricas no scaffold da API                | ✅ opcional |
+| Decisão                                                        | Motivo                                                               | Estado      |
+| -------------------------------------------------------------- | -------------------------------------------------------------------- | ----------- |
+| Monorepo com Turborepo + Bun                                   | Compartilhar código, cache e execução                                | ✅          |
+| API separada em NestJS 12 (ESM)                                | Isolar regras de negócio do frontend                                 | ✅          |
+| Web em React + Vite                                            | Interface leve e rápida para operação do produto                     | ⏳          |
+| TypeScript strict em todos os apps                             | Segurança de tipos no monorepo                                       | ✅          |
+| ESLint compartilhado em pacote                                 | Padronização de lint entre workspaces                                | ✅          |
+| PostgreSQL como fonte de verdade                               | Persistência relacional simples para CRUD                            | ✅          |
+| `pg` + SQL migration simples                                   | Menor complexidade para v1; sem ORM pesado                           | ✅          |
+| Mastra (`@mastra/core`) como runtime mínimo                    | Reaproveitar runtime de agente sem acoplar CRUD ao Mastra            | ✅          |
+| `@nestjs/schedule` para cron                                   | Pacote first-party Nest para agendamento                             | ✅          |
+| Observabilidade com `@nestjs/observe`                          | Traces, logs e métricas no scaffold da API                           | ✅ opcional |
+| Web em Vite + React Router + TanStack Query + RHF/zod          | SPA sem SSR; server state, rotas e formulários com libs consolidadas | ✅          |
+| shadcn/ui sobre Tailwind v4 com tokens próprios (claro/escuro) | Direção visual "field guide"; tema escuro por variáveis CSS          | ✅          |
 
 ---
 
@@ -183,4 +195,3 @@ Variáveis de ambiente relevantes:
 | Verificação           | O que significa "verificar" um agente (ping, validação de config, execução de teste)?    |
 | Autenticação          | O projeto terá usuários/sessão ou será uso local/privado inicialmente?                   |
 | API contract          | REST versionado (`/api/v1`) ou outro padrão?                                             |
-| Web bootstrap         | O `apps/web` será criado com o template Vite React-TS padrão ou outro?                   |

@@ -1,0 +1,122 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it } from "vitest";
+import {
+  buildCreatePayload,
+  buildUpdatePayload,
+  emptyFormValues,
+  valuesFromAgent,
+} from "@/lib/agent-form";
+import { makeAgent } from "@/test/factories";
+import { renderApp } from "@/test/render";
+import { API, server } from "@/test/server";
+
+describe("tools in the form payloads", () => {
+  it("includes tools on create only when some are enabled", () => {
+    const base = { ...emptyFormValues, name: "A", instructions: "I" };
+    expect(buildCreatePayload(base).tools).toBeUndefined();
+    expect(
+      buildCreatePayload({ ...base, tools: ["get_temperature"] }).tools,
+    ).toEqual(["get_temperature"]);
+  });
+
+  it("sends the full tools list on update only when it changed", () => {
+    const initial = valuesFromAgent(makeAgent({ tools: ["get_temperature"] }));
+    expect(buildUpdatePayload(initial, { ...initial })).toBeNull();
+    expect(buildUpdatePayload(initial, { ...initial, tools: [] })).toEqual({
+      tools: [],
+    });
+  });
+});
+
+describe("tools in the UI", () => {
+  it("lists every tool in the form and sends the enabled ones", async () => {
+    const created = makeAgent({ name: "Weather", tools: ["get_temperature"] });
+    let body: unknown;
+    server.use(
+      http.get(`${API}/agents`, () => HttpResponse.json([])),
+      http.get(`${API}/agents/${created.id}`, () => HttpResponse.json(created)),
+      http.post(`${API}/agents`, async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json(created, { status: 201 });
+      }),
+    );
+    const { user } = renderApp("/agents/new");
+    const checkbox = await screen.findByRole("checkbox", {
+      name: /Get temperature/,
+    });
+    expect(checkbox).not.toBeChecked();
+    expect(
+      screen.getByText(/latitude: number, longitude: number/),
+    ).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Name"), "Weather");
+    await user.type(
+      screen.getByLabelText("System prompt"),
+      "Answer weather questions",
+    );
+    await user.click(checkbox);
+    await user.click(screen.getByRole("button", { name: "Create agent" }));
+    await waitFor(() =>
+      expect(body).toMatchObject({ tools: ["get_temperature"] }),
+    );
+  });
+
+  it("prefills enabled tools on edit and patches only the tools when toggled off", async () => {
+    const agent = makeAgent({ tools: ["get_temperature"] });
+    let body: unknown;
+    server.use(
+      http.get(`${API}/agents`, () => HttpResponse.json([agent])),
+      http.get(`${API}/agents/${agent.id}`, () => HttpResponse.json(agent)),
+      http.patch(`${API}/agents/${agent.id}`, async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({ ...agent, tools: [] });
+      }),
+    );
+    const { user } = renderApp(`/agents/${agent.id}/edit`);
+    const checkbox = await screen.findByRole("checkbox", {
+      name: /Get temperature/,
+    });
+    await waitFor(() => expect(checkbox).toBeChecked());
+    await user.click(checkbox);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(body).toEqual({ tools: [] }));
+  });
+
+  it("shows every tool on the detail marked enabled or not", async () => {
+    const on = makeAgent({ tools: ["get_temperature"] });
+    server.use(
+      http.get(`${API}/agents`, () => HttpResponse.json([on])),
+      http.get(`${API}/agents/${on.id}`, () => HttpResponse.json(on)),
+      http.get(`${API}/agents/${on.id}/runs`, () => HttpResponse.json([])),
+    );
+    const first = renderApp(`/agents/${on.id}`);
+    const section = (
+      await screen.findByRole("heading", { name: "Tools" })
+    ).closest("section") as HTMLElement;
+    expect(
+      await within(section).findByText("Get temperature"),
+    ).toBeInTheDocument();
+    expect(within(section).getByText("Enabled")).toBeInTheDocument();
+    first.unmount();
+
+    const off = makeAgent({ tools: [] });
+    server.use(
+      http.get(`${API}/agents/${off.id}`, () => HttpResponse.json(off)),
+      http.get(`${API}/agents/${off.id}/runs`, () => HttpResponse.json([])),
+    );
+    renderApp(`/agents/${off.id}`);
+    expect(await screen.findByText("Not enabled")).toBeInTheDocument();
+  });
+
+  it("reports when the tool list cannot be loaded", async () => {
+    server.use(
+      http.get(`${API}/agents`, () => HttpResponse.json([])),
+      http.get(`${API}/tools`, () => HttpResponse.error()),
+    );
+    renderApp("/agents/new");
+    expect(
+      await screen.findByText(/Tools could not be loaded/),
+    ).toBeInTheDocument();
+  });
+});

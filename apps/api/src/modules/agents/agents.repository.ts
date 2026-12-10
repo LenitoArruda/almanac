@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Pool } from 'pg';
 import { PG_POOL } from '../database/database.constants.js';
-import type { AgentRecord, AgentTrigger } from './agent.types.js';
+import type { AgentRecord, AgentStatus, AgentTrigger } from './agent.types.js';
 
 type AgentRow = {
   id: string;
@@ -10,6 +10,10 @@ type AgentRow = {
   instructions: string;
   trigger: AgentTrigger | null;
   webhook_token: string | null;
+  model: string;
+  temperature: number;
+  status: AgentStatus;
+  tools: string[];
   created_at: Date;
   updated_at: Date;
 };
@@ -21,6 +25,10 @@ function mapRow(row: AgentRow): AgentRecord {
     description: row.description,
     instructions: row.instructions,
     trigger: row.trigger,
+    model: row.model,
+    temperature: row.temperature,
+    status: row.status,
+    tools: row.tools,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -37,12 +45,16 @@ export class AgentsRepository {
     instructions: string;
     trigger: AgentTrigger | null;
     webhookToken: string | null;
+    model: string;
+    temperature: number;
+    status: AgentStatus;
+    tools: string[];
   }): Promise<AgentRecord> {
     const result = await this.pool.query<AgentRow>(
       `
-        INSERT INTO agents (id, name, name_normalized, description, instructions, trigger, webhook_token)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
-        RETURNING id, name, description, instructions, trigger, webhook_token, created_at, updated_at
+        INSERT INTO agents (id, name, name_normalized, description, instructions, trigger, webhook_token, model, temperature, status, tools)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
+        RETURNING id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, created_at, updated_at
       `,
       [
         input.id,
@@ -52,6 +64,10 @@ export class AgentsRepository {
         input.instructions,
         input.trigger,
         input.webhookToken,
+        input.model,
+        input.temperature,
+        input.status,
+        JSON.stringify(input.tools),
       ],
     );
 
@@ -61,7 +77,7 @@ export class AgentsRepository {
   async findAll(): Promise<AgentRecord[]> {
     const result = await this.pool.query<AgentRow>(
       `
-        SELECT id, name, description, instructions, trigger, webhook_token, created_at, updated_at
+        SELECT id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, created_at, updated_at
         FROM agents
         ORDER BY created_at DESC
       `,
@@ -73,7 +89,7 @@ export class AgentsRepository {
   async findById(id: string): Promise<AgentRecord | null> {
     const result = await this.pool.query<AgentRow>(
       `
-        SELECT id, name, description, instructions, trigger, webhook_token, created_at, updated_at
+        SELECT id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, created_at, updated_at
         FROM agents
         WHERE id = $1
       `,
@@ -86,7 +102,7 @@ export class AgentsRepository {
   async findByWebhookToken(token: string): Promise<AgentRecord | null> {
     const result = await this.pool.query<AgentRow>(
       `
-        SELECT id, name, description, instructions, trigger, webhook_token, created_at, updated_at
+        SELECT id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, created_at, updated_at
         FROM agents
         WHERE webhook_token = $1
       `,
@@ -104,6 +120,10 @@ export class AgentsRepository {
       instructions: string;
       trigger: AgentTrigger | null;
       webhookToken: string | null;
+      model: string;
+      temperature: number;
+      status: AgentStatus;
+      tools: string[];
     },
   ): Promise<AgentRecord | null> {
     const result = await this.pool.query<AgentRow>(
@@ -115,9 +135,13 @@ export class AgentsRepository {
             instructions = $5,
             trigger = $6,
             webhook_token = $7,
+            model = $8,
+            temperature = $9,
+            status = $10,
+            tools = $11::jsonb,
             updated_at = NOW()
         WHERE id = $1
-        RETURNING id, name, description, instructions, trigger, webhook_token, created_at, updated_at
+        RETURNING id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, created_at, updated_at
       `,
       [
         id,
@@ -127,6 +151,10 @@ export class AgentsRepository {
         input.instructions,
         input.trigger,
         input.webhookToken,
+        input.model,
+        input.temperature,
+        input.status,
+        JSON.stringify(input.tools),
       ],
     );
 
@@ -138,7 +166,7 @@ export class AgentsRepository {
       `
         DELETE FROM agents
         WHERE id = $1
-        RETURNING id, name, description, instructions, trigger, webhook_token, created_at, updated_at
+        RETURNING id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, created_at, updated_at
       `,
       [id],
     );

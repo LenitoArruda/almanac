@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
@@ -11,16 +11,19 @@ if (!connectionString) {
   process.exit(1);
 }
 
-const sql = await readFile(
-  path.join(__dirname, '..', 'migrations', '001_create_agents.sql'),
-  'utf8',
-);
+const migrationsDir = path.join(__dirname, '..', 'migrations');
+const files = (await readdir(migrationsDir))
+  .filter((file) => file.endsWith('.sql'))
+  .sort();
 
 const pool = new pg.Pool({ connectionString });
 
 try {
-  await pool.query(sql);
-  console.log('Migration 001_create_agents.sql applied');
+  // Migrations are idempotent (IF NOT EXISTS), so they can be re-applied safely.
+  for (const file of files) {
+    await pool.query(await readFile(path.join(migrationsDir, file), 'utf8'));
+    console.log(`Migration ${file} applied`);
+  }
 } finally {
   await pool.end();
 }

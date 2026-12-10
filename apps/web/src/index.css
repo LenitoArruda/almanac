@@ -1,0 +1,182 @@
+@import "tailwindcss";
+
+/* Light is the field-guide default; `.dark` is a user-chosen (or system) variant. */
+:root {
+  color-scheme: light;
+  --paper: #f5f4ef;
+  --surface: #fcfbf7;
+  --ink: #171a17;
+  --muted: #5f655d;
+  --line: #d9d8ce;
+  --accent: #7a2b2b;
+  --hl-keyword: #7a2b2b;
+  --hl-string: #2f6b3a;
+  --hl-number: #8a5a12;
+  --hl-title: #1f4e79;
+  --tag-ok: #1f6b3a;
+  --tag-ok-bg: #e2f0e5;
+  --tag-fail: #9b2c2c;
+  --tag-fail-bg: #f6e2e0;
+  --tag-info: #1f4e79;
+  --tag-info-bg: #e0eaf4;
+  --tag-warn: #7a5200;
+  --tag-warn-bg: #f3e9c9;
+}
+.dark {
+  color-scheme: dark;
+  --paper: #121411;
+  --surface: #1a1d19;
+  --ink: #eceae2;
+  --muted: #a3a89e;
+  --line: #2f332d;
+  --accent: #e08a84;
+  --hl-keyword: #e08a84;
+  --hl-string: #8fcf9a;
+  --hl-number: #e3b866;
+  --hl-title: #8ab9e6;
+  --tag-ok: #8fcf9a;
+  --tag-ok-bg: #1d3324;
+  --tag-fail: #f0a29c;
+  --tag-fail-bg: #3b1f1d;
+  --tag-info: #8ab9e6;
+  --tag-info-bg: #1c2a38;
+  --tag-warn: #e3b866;
+  --tag-warn-bg: #38301a;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-tag-ok: var(--tag-ok);
+  --color-tag-ok-bg: var(--tag-ok-bg);
+  --color-tag-fail: var(--tag-fail);
+  --color-tag-fail-bg: var(--tag-fail-bg);
+  --color-tag-info: var(--tag-info);
+  --color-tag-info-bg: var(--tag-info-bg);
+  --color-tag-warn: var(--tag-warn);
+  --color-tag-warn-bg: var(--tag-warn-bg);
+}
+
+@theme {
+  --font-display: "Fraunces Variable", Georgia, "Times New Roman", serif;
+  --font-sans:
+    "Public Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono:
+    "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+}
+
+@layer base {
+  html {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    font-size: 0.9375rem;
+    line-height: 1.55;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    line-height: 1.15;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--color-accent);
+    color: var(--color-surface);
+  }
+}
+
+/* Motion is only a response to actions: short, and removed on request. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise {
+  animation: rise 140ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Syntax highlighting (highlight.js classes) mapped to the app tokens. */
+.hljs {
+  color: var(--ink);
+}
+.hljs-comment,
+.hljs-quote {
+  color: var(--muted);
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-doctag,
+.hljs-section,
+.hljs-name,
+.hljs-built_in {
+  color: var(--hl-keyword);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-attribute,
+.hljs-template-variable {
+  color: var(--hl-string);
+}
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-variable,
+.hljs-link {
+  color: var(--hl-number);
+}
+.hljs-title,
+.hljs-type,
+.hljs-class .hljs-title,
+.hljs-function .hljs-title,
+.hljs-meta,
+.hljs-selector-id,
+.hljs-selector-class {
+  color: var(--hl-title);
+}
+.hljs-deletion {
+  color: var(--accent);
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: 700;
+}

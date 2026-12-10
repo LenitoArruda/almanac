@@ -38,6 +38,15 @@ export class AgentsController {
     return this.agentsService.update(id, body);
   }
 
+  @Post(':id/run')
+  @HttpCode(200)
+  async run(
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<{ output: string }> {
+    return this.agentsService.run(id, body);
+  }
+
   @Delete(':id')
   @HttpCode(204)
   async remove(@Param('id') id: string): Promise<void> {

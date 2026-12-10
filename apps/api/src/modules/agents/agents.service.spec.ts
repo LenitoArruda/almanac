@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   BadRequestException,
   ConflictException,
   NotFoundException,
@@ -14,6 +15,10 @@ function makeRecord(overrides: Partial<AgentRecord> = {}): AgentRecord {
     description: null,
     instructions: 'You are helpful',
     trigger: null,
+    model: 'openai/gpt-4o-mini',
+    temperature: 1,
+    status: 'draft',
+    tools: [],
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     ...overrides,
@@ -33,6 +38,7 @@ describe('AgentsService', () => {
     syncAgentTriggers: ReturnType<typeof vi.fn>;
     removeAgentTriggers: ReturnType<typeof vi.fn>;
   };
+  let runtimeService: { run: ReturnType<typeof vi.fn> };
   let service: AgentsService;
 
   beforeEach(() => {
@@ -48,7 +54,12 @@ describe('AgentsService', () => {
       syncAgentTriggers: vi.fn(),
       removeAgentTriggers: vi.fn(),
     };
-    service = new AgentsService(repository as never, triggerService as never);
+    runtimeService = { run: vi.fn() };
+    service = new AgentsService(
+      repository as never,
+      triggerService as never,
+      runtimeService as never,
+    );
   });
 
   it('creates an agent and syncs triggers', async () => {
@@ -139,5 +150,209 @@ describe('AgentsService', () => {
     );
     expect(triggerService.syncAgentTriggers).toHaveBeenCalledWith(updated);
     expect(result.name).toBe('Updated');
+  });
+
+  it('creates with defaults for model settings and draft status', async () => {
+    repository.create.mockResolvedValue(makeRecord());
+
+    await service.create({ name: 'My Agent', instructions: 'Be helpful' });
+
+    expect(repository.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: expect.any(String),
+        temperature: 1,
+        status: 'draft',
+      }),
+    );
+  });
+
+  it('persists explicit model, temperature and status and validates ranges', async () => {
+    repository.create.mockResolvedValue(makeRecord());
+
+    await service.create({
+      name: 'My Agent',
+      instructions: 'Be helpful',
+      model: 'openai/gpt-4.1-mini',
+      temperature: 0.2,
+      status: 'active',
+    });
+    expect(repository.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'openai/gpt-4.1-mini',
+        temperature: 0.2,
+        status: 'active',
+      }),
+    );
+
+    for (const bad of [
+      { temperature: 2.5 },
+      { temperature: -1 },
+      { status: 'archived' },
+    ]) {
+      await expect(
+        service.create({ name: 'x', instructions: 'y', ...bad }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    }
+  });
+
+  it('keeps existing model settings on partial update', async () => {
+    const existing = makeRecord({
+      model: 'm',
+      temperature: 0.5,
+      status: 'active',
+    });
+    repository.findById.mockResolvedValue(existing);
+    repository.update.mockResolvedValue(existing);
+
+    await service.update(existing.id, { description: 'new' });
+
+    expect(repository.update).toHaveBeenCalledWith(
+      existing.id,
+      expect.objectContaining({
+        model: 'm',
+        temperature: 0.5,
+        status: 'active',
+      }),
+    );
+  });
+
+  describe('run', () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+
+    it('runs an active agent and returns the output', async () => {
+      const record = makeRecord({ status: 'active' });
+      repository.findById.mockResolvedValue(record);
+      runtimeService.run.mockResolvedValue('SELECT 1;');
+
+      await expect(service.run(id, { input: 'give me sql' })).resolves.toEqual({
+        output: 'SELECT 1;',
+      });
+      expect(runtimeService.run).toHaveBeenCalledWith(record, 'give me sql');
+    });
+
+    it('refuses draft agents with a conflict', async () => {
+      repository.findById.mockResolvedValue(makeRecord({ status: 'draft' }));
+      await expect(service.run(id, { input: 'x' })).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(runtimeService.run).not.toHaveBeenCalled();
+    });
+
+    it('validates the input and the id', async () => {
+      await expect(service.run(id, { input: '  ' })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      repository.findById.mockResolvedValue(null);
+      await expect(service.run(id, { input: 'x' })).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+
+    it('hides provider errors behind a generic bad gateway', async () => {
+      repository.findById.mockResolvedValue(makeRecord({ status: 'active' }));
+      runtimeService.run.mockRejectedValue(new Error('sk-secret invalid key'));
+      const error = await service
+        .run(id, { input: 'x' })
+        .catch((e: Error) => e);
+      expect(error).toBeInstanceOf(BadGatewayException);
+      expect((error as Error).message).not.toContain('sk-secret');
+    });
+  });
+});
+
+describe('AgentsService tools', () => {
+  function build() {
+    const repository = { create: vi.fn(), findById: vi.fn(), update: vi.fn() };
+    const service = new AgentsService(
+      repository as never,
+      { syncAgentTriggers: vi.fn() } as never,
+      {} as never,
+    );
+    return { repository, service };
+  }
+
+  it('defaults to no tools and persists known tools without duplicates', async () => {
+    const { repository, service } = build();
+    repository.create.mockResolvedValue(makeRecord());
+
+    await service.create({ name: 'a', instructions: 'i' });
+    expect(repository.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ tools: [] }),
+    );
+
+    await service.create({
+      name: 'b',
+      instructions: 'i',
+      tools: ['get_temperature', 'get_temperature'],
+    });
+    expect(repository.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ tools: ['get_temperature'] }),
+    );
+  });
+
+  it('rejects unknown tool ids', async () => {
+    const { service } = build();
+    await expect(
+      service.create({ name: 'a', instructions: 'i', tools: ['rm_rf'] }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('keeps existing tools on partial update and replaces them when sent', async () => {
+    const { repository, service } = build();
+    const existing = makeRecord({ tools: ['get_temperature'] });
+    repository.findById.mockResolvedValue(existing);
+    repository.update.mockResolvedValue(existing);
+
+    await service.update(existing.id, { description: 'x' });
+    expect(repository.update).toHaveBeenLastCalledWith(
+      existing.id,
+      expect.objectContaining({ tools: ['get_temperature'] }),
+    );
+
+    await service.update(existing.id, { tools: [] });
+    expect(repository.update).toHaveBeenLastCalledWith(
+      existing.id,
+      expect.objectContaining({ tools: [] }),
+    );
+  });
+});
+
+describe('AgentsService cron prompt', () => {
+  it('stores a trimmed schedule prompt in the cron trigger', async () => {
+    const repository = { create: vi.fn() };
+    repository.create.mockImplementation((input: Record<string, unknown>) =>
+      Promise.resolve(
+        makeRecord({ trigger: input.trigger as AgentRecord['trigger'] }),
+      ),
+    );
+    const service = new AgentsService(
+      repository as never,
+      { syncAgentTriggers: vi.fn() } as never,
+      {} as never,
+    );
+
+    await service.create({
+      name: 'W',
+      instructions: 'i',
+      trigger: {
+        cron: {
+          enabled: true,
+          expression: '*/15 * * * *',
+          prompt: '  Qual a temperatura de SP?  ',
+        },
+      },
+    });
+
+    expect(repository.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        trigger: {
+          cron: {
+            enabled: true,
+            expression: '*/15 * * * *',
+            prompt: 'Qual a temperatura de SP?',
+          },
+        },
+      }),
+    );
   });
 });

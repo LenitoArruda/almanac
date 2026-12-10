@@ -1,0 +1,11 @@
+pre-commit:
+  parallel: false
+  jobs:
+    - name: lint-staged
+      run: bunx lint-staged
+
+# The script resolves the message file itself: {1} breaks on paths with spaces.
+commit-msg:
+  jobs:
+    - name: commitlint
+      run: node scripts/commitlint-hook.mjs

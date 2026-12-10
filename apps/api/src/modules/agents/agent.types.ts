@@ -6,6 +6,7 @@ export type WebhookTriggerConfig = {
 export type CronTriggerConfig = {
   enabled: boolean;
   expression: string;
+  prompt?: string;
 };
 
 export type AgentTrigger = {
@@ -13,12 +14,18 @@ export type AgentTrigger = {
   cron?: CronTriggerConfig;
 };
 
+export type AgentStatus = 'draft' | 'active';
+
 export type AgentRecord = {
   id: string;
   name: string;
   description: string | null;
   instructions: string;
   trigger: AgentTrigger | null;
+  model: string;
+  temperature: number;
+  status: AgentStatus;
+  tools: string[];
   createdAt: Date;
   updatedAt: Date;
 };
@@ -29,6 +36,10 @@ export type AgentResponse = {
   description: string | null;
   instructions: string;
   trigger: AgentTrigger | null;
+  model: string;
+  temperature: number;
+  status: AgentStatus;
+  tools: string[];
   createdAt: string;
   updatedAt: string;
 };
@@ -38,6 +49,10 @@ export type CreateAgentInput = {
   description?: string | null;
   instructions: string;
   trigger?: AgentTriggerInput | null;
+  model?: string;
+  temperature?: number;
+  status?: AgentStatus;
+  tools?: string[];
 };
 
 export type UpdateAgentInput = Partial<CreateAgentInput>;
@@ -49,6 +64,7 @@ export type AgentTriggerInput = {
   cron?: {
     enabled: boolean;
     expression: string;
+    prompt?: string;
   };
 };
 
@@ -59,6 +75,10 @@ export function toAgentResponse(record: AgentRecord): AgentResponse {
     description: record.description,
     instructions: record.instructions,
     trigger: record.trigger,
+    model: record.model,
+    temperature: record.temperature,
+    status: record.status,
+    tools: record.tools,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
   };

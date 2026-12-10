@@ -23,6 +23,7 @@ export const agentTriggerInputSchema = z
       .object({
         enabled: z.boolean(),
         expression: cronExpressionSchema,
+        prompt: z.string().trim().max(20000).optional(),
       })
       .strict()
       .optional(),
@@ -46,12 +47,20 @@ export const agentTriggerInputSchema = z
     }
   });
 
+const modelSettingsShape = {
+  model: z.string().trim().min(1).max(120).optional(),
+  temperature: z.number().min(0).max(2).optional(),
+  status: z.enum(['draft', 'active']).optional(),
+  tools: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
+};
+
 export const createAgentSchema = z
   .object({
     name: z.string().trim().min(1).max(120),
     description: z.string().trim().max(2000).nullable().optional(),
     instructions: z.string().trim().min(1).max(20000),
     trigger: agentTriggerInputSchema.nullable().optional(),
+    ...modelSettingsShape,
   })
   .strict();
 
@@ -61,11 +70,18 @@ export const updateAgentSchema = z
     description: z.string().trim().max(2000).nullable().optional(),
     instructions: z.string().trim().min(1).max(20000).optional(),
     trigger: agentTriggerInputSchema.nullable().optional(),
+    ...modelSettingsShape,
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, {
     message: 'at least one field must be provided',
   });
+
+export const runAgentSchema = z
+  .object({
+    input: z.string().trim().min(1).max(20000),
+  })
+  .strict();
 
 export type CreateAgentSchema = z.infer<typeof createAgentSchema>;
 export type UpdateAgentSchema = z.infer<typeof updateAgentSchema>;

@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   BadRequestException,
   ConflictException,
   Injectable,
@@ -6,7 +7,11 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { validateCronExpression } from 'cron';
-import { createAgentSchema, updateAgentSchema } from './agent.schema.js';
+import {
+  createAgentSchema,
+  runAgentSchema,
+  updateAgentSchema,
+} from './agent.schema.js';
 import type {
   AgentRecord,
   AgentResponse,
@@ -18,6 +23,27 @@ import type {
 import { toAgentResponse } from './agent.types.js';
 import { AgentsRepository } from './agents.repository.js';
 import { AgentTriggerService } from './agent-trigger.service.js';
+import { isKnownToolId } from '../tools/tools.registry.js';
+import { AgentRuntimeService } from './agent-runtime.service.js';
+
+const DEFAULT_MODEL = 'openai/gpt-4o-mini';
+
+/** Dedupes tool ids and rejects ids that are not in the tool registry. */
+function normalizeTools(tools: string[] | undefined): string[] | undefined {
+  if (tools === undefined) return undefined;
+  const unique = [...new Set(tools)];
+  const unknown = unique.filter((id) => !isKnownToolId(id));
+  if (unknown.length > 0) {
+    throw new BadRequestException({
+      message: 'Invalid agent payload',
+      errors: unknown.map((id) => ({
+        path: 'tools',
+        message: `Unknown tool: ${id}`,
+      })),
+    });
+  }
+  return unique;
+}
 
 function isUniqueViolation(error: unknown): boolean {
   return (
@@ -68,6 +94,9 @@ function buildTrigger(
     trigger.cron = {
       enabled: true,
       expression: input.cron.expression.trim(),
+      ...(input.cron.prompt?.trim()
+        ? { prompt: input.cron.prompt.trim() }
+        : {}),
     };
   }
 
@@ -83,6 +112,7 @@ export class AgentsService {
   constructor(
     private readonly agentsRepository: AgentsRepository,
     private readonly agentTriggerService: AgentTriggerService,
+    private readonly agentRuntimeService: AgentRuntimeService,
   ) {}
 
   async create(payload: unknown): Promise<AgentResponse> {
@@ -109,6 +139,10 @@ export class AgentsService {
         instructions: data.instructions.trim(),
         trigger,
         webhookToken,
+        model: data.model ?? process.env.MASTRA_MODEL ?? DEFAULT_MODEL,
+        temperature: data.temperature ?? 1,
+        status: data.status ?? 'draft',
+        tools: normalizeTools(data.tools) ?? [],
       });
 
       this.agentTriggerService.syncAgentTriggers(record);
@@ -168,6 +202,10 @@ export class AgentsService {
         instructions: nextInstructions,
         trigger,
         webhookToken,
+        model: data.model ?? existing.model,
+        temperature: data.temperature ?? existing.temperature,
+        status: data.status ?? existing.status,
+        tools: normalizeTools(data.tools) ?? existing.tools,
       });
 
       if (!updated) {
@@ -181,6 +219,35 @@ export class AgentsService {
         throw new ConflictException('Agent name already exists');
       }
       throw error;
+    }
+  }
+
+  async run(id: string, payload: unknown): Promise<{ output: string }> {
+    const parsed = runAgentSchema.safeParse(payload);
+    if (!parsed.success) {
+      throw new BadRequestException({
+        message: 'Invalid run payload',
+        errors: parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      });
+    }
+
+    const record = await this.getRecordOrThrow(id);
+    if (record.status !== 'active') {
+      throw new ConflictException('Only active agents can run');
+    }
+
+    try {
+      const output = await this.agentRuntimeService.run(
+        record,
+        parsed.data.input,
+      );
+      return { output };
+    } catch {
+      // Details are logged by the runtime; never leak provider errors.
+      throw new BadGatewayException('The agent run failed');
     }
   }
 

@@ -1,0 +1,125 @@
+import { screen, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it } from "vitest";
+import type { AgentRun } from "@/lib/api/types";
+import { makeAgent } from "@/test/factories";
+import { renderApp } from "@/test/render";
+import { API, server } from "@/test/server";
+
+function makeRun(overrides: Partial<AgentRun> = {}): AgentRun {
+  return {
+    id: "22222222-2222-4222-8222-222222222222",
+    agentId: "a",
+    source: "manual",
+    status: "succeeded",
+    input: "list users",
+    output: "SELECT * FROM users;",
+    error: null,
+    durationMs: 1250,
+    createdAt: "2026-12-09T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function serve(
+  runs: AgentRun[] | "error",
+  agent = makeAgent({ status: "active" }),
+) {
+  server.use(
+    http.get(`${API}/agents`, () => HttpResponse.json([agent])),
+    http.get(`${API}/agents/${agent.id}`, () => HttpResponse.json(agent)),
+    http.get(`${API}/agents/${agent.id}/runs`, () =>
+      runs === "error" ? HttpResponse.error() : HttpResponse.json(runs),
+    ),
+  );
+  return agent;
+}
+
+describe("run history", () => {
+  it("shows an empty state", async () => {
+    const agent = serve([]);
+    renderApp(`/agents/${agent.id}`);
+    expect(await screen.findByText(/No runs yet/)).toBeInTheDocument();
+  });
+
+  it("lists succeeded and failed runs with source, duration and details", async () => {
+    const agent = serve([
+      makeRun({
+        id: "1",
+        source: "cron",
+        input: "Qual a temperatura de SP?",
+        output: "25°C",
+      }),
+      makeRun({
+        id: "2",
+        source: "webhook",
+        status: "failed",
+        output: null,
+        error: "Invalid key sk-***",
+        durationMs: 90,
+      }),
+    ]);
+    renderApp(`/agents/${agent.id}`);
+    const history = (
+      await screen.findByRole("heading", { name: "Run history" })
+    ).closest("section") as HTMLElement;
+    const items = await within(history).findAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(
+      within(items[0] as HTMLElement).getByText("Schedule"),
+    ).toBeInTheDocument();
+    expect(
+      within(items[0] as HTMLElement).getByText("1.3 s"),
+    ).toBeInTheDocument();
+    expect(
+      within(items[1] as HTMLElement).getByText("Failed"),
+    ).toBeInTheDocument();
+    expect(
+      within(items[1] as HTMLElement).getByText("90 ms"),
+    ).toBeInTheDocument();
+
+    // Rows are expanded by default: input and output/error are visible without clicking.
+    expect(
+      within(items[0] as HTMLElement).getByText("Qual a temperatura de SP?"),
+    ).toBeVisible();
+    expect(within(items[0] as HTMLElement).getByText("25°C")).toBeVisible();
+    expect(
+      within(items[1] as HTMLElement).getByText("Invalid key sk-***"),
+    ).toBeVisible();
+    expect(
+      within(items[1] as HTMLElement).getByText("ERROR"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Showing 2 most recent runs.")).toBeInTheDocument();
+  });
+
+  it("shows an error state and refreshes after a manual run", async () => {
+    const agent = serve("error");
+    renderApp(`/agents/${agent.id}`);
+    expect(
+      await screen.findByText(/Run history could not be loaded/),
+    ).toBeInTheDocument();
+  });
+
+  it("refetches the history after running the agent", async () => {
+    const agent = makeAgent({ status: "active" });
+    let runs: AgentRun[] = [];
+    server.use(
+      http.get(`${API}/agents`, () => HttpResponse.json([agent])),
+      http.get(`${API}/agents/${agent.id}`, () => HttpResponse.json(agent)),
+      http.get(`${API}/agents/${agent.id}/runs`, () => HttpResponse.json(runs)),
+      http.post(`${API}/agents/${agent.id}/run`, () => {
+        runs = [makeRun({ input: "ping", output: "pong" })];
+        return HttpResponse.json({ output: "pong" });
+      }),
+    );
+    const { user } = renderApp(`/agents/${agent.id}`);
+    await screen.findByText(/No runs yet/);
+    await user.type(screen.getByLabelText("Ask the agent something"), "ping");
+    await user.click(screen.getByRole("button", { name: "Run agent" }));
+    const history = screen
+      .getByRole("heading", { name: "Run history" })
+      .closest("section") as HTMLElement;
+    expect(await within(history).findByText("Manual")).toBeInTheDocument();
+    expect(screen.queryByText(/No runs yet/)).not.toBeInTheDocument();
+  });
+});

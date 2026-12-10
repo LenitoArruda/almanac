@@ -4,6 +4,9 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { AgentsController } from './agents.controller.js';
+import { ToolsController } from '../tools/tools.controller.js';
+import { AgentRunsController } from './agent-runs.controller.js';
+import { AgentRunsRepository } from './agent-runs.repository.js';
 import { AgentWebhooksController } from './agent-webhooks.controller.js';
 import { AgentsService } from './agents.service.js';
 import { AgentsRepository } from './agents.repository.js';
@@ -18,6 +21,10 @@ function makeRecord(overrides: Partial<AgentRecord> = {}): AgentRecord {
     description: null,
     instructions: 'You are helpful',
     trigger: null,
+    model: 'openai/gpt-4o-mini',
+    temperature: 1,
+    status: 'draft',
+    tools: [],
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     ...overrides,
@@ -38,7 +45,11 @@ describe('AgentsController (integration)', () => {
     syncAgentTriggers: ReturnType<typeof vi.fn>;
     removeAgentTriggers: ReturnType<typeof vi.fn>;
   };
-  let runtimeService: { invoke: ReturnType<typeof vi.fn> };
+  let runsRepository: { findByAgent: ReturnType<typeof vi.fn> };
+  let runtimeService: {
+    invoke: ReturnType<typeof vi.fn>;
+    run: ReturnType<typeof vi.fn>;
+  };
 
   beforeEach(async () => {
     repository = {
@@ -53,13 +64,23 @@ describe('AgentsController (integration)', () => {
       syncAgentTriggers: vi.fn(),
       removeAgentTriggers: vi.fn(),
     };
-    runtimeService = { invoke: vi.fn().mockResolvedValue(undefined) };
+    runsRepository = { findByAgent: vi.fn() };
+    runtimeService = {
+      invoke: vi.fn().mockResolvedValue(undefined),
+      run: vi.fn(),
+    };
 
     const moduleRef = await Test.createTestingModule({
-      controllers: [AgentsController, AgentWebhooksController],
+      controllers: [
+        AgentsController,
+        AgentRunsController,
+        AgentWebhooksController,
+        ToolsController,
+      ],
       providers: [
         AgentsService,
         { provide: AgentsRepository, useValue: repository },
+        { provide: AgentRunsRepository, useValue: runsRepository },
         { provide: AgentTriggerService, useValue: triggerService },
         { provide: AgentRuntimeService, useValue: runtimeService },
       ],
@@ -101,6 +122,85 @@ describe('AgentsController (integration)', () => {
     await request(app.getHttpServer())
       .get('/agents/11111111-1111-4111-8111-111111111111')
       .expect(404);
+  });
+
+  it('POST /agents/:id/run returns the output for an active agent', async () => {
+    repository.findById.mockResolvedValue(makeRecord({ status: 'active' }));
+    runtimeService.run.mockResolvedValue('done');
+
+    const response = await request(app.getHttpServer())
+      .post('/agents/11111111-1111-4111-8111-111111111111/run')
+      .send({ input: 'hello' })
+      .expect(200);
+
+    expect(response.body).toEqual({ output: 'done' });
+  });
+
+  it('POST /agents/:id/run returns 409 for a draft agent and 400 for empty input', async () => {
+    repository.findById.mockResolvedValue(makeRecord({ status: 'draft' }));
+
+    await request(app.getHttpServer())
+      .post('/agents/11111111-1111-4111-8111-111111111111/run')
+      .send({ input: 'hello' })
+      .expect(409);
+    await request(app.getHttpServer())
+      .post('/agents/11111111-1111-4111-8111-111111111111/run')
+      .send({ input: '' })
+      .expect(400);
+  });
+
+  it('GET /agents/:id/runs lists the run history of an agent', async () => {
+    repository.findById.mockResolvedValue(makeRecord());
+    const runs = [
+      {
+        id: '22222222-2222-4222-8222-222222222222',
+        agentId: '11111111-1111-4111-8111-111111111111',
+        source: 'manual',
+        status: 'succeeded',
+        input: 'hi',
+        output: 'hello',
+        error: null,
+        durationMs: 321,
+        createdAt: '2026-12-09T10:00:00.000Z',
+      },
+    ];
+    runsRepository.findByAgent.mockResolvedValue(runs);
+
+    const response = await request(app.getHttpServer())
+      .get('/agents/11111111-1111-4111-8111-111111111111/runs')
+      .expect(200);
+
+    expect(response.body).toEqual(runs);
+  });
+
+  it('GET /agents/:id/runs returns 404 for an unknown agent', async () => {
+    repository.findById.mockResolvedValue(null);
+    await request(app.getHttpServer())
+      .get('/agents/11111111-1111-4111-8111-111111111111/runs')
+      .expect(404);
+    await request(app.getHttpServer())
+      .get('/agents/not-a-uuid/runs')
+      .expect(404);
+  });
+
+  it('GET /tools lists every available tool', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/tools')
+      .expect(200);
+    expect(response.body[0]).toMatchObject({
+      id: 'get_temperature',
+      name: 'Get temperature',
+    });
+    expect(
+      response.body[0].parameters.map((p: { name: string }) => p.name),
+    ).toEqual(['latitude', 'longitude']);
+  });
+
+  it('POST /agents rejects an unknown tool with 400', async () => {
+    await request(app.getHttpServer())
+      .post('/agents')
+      .send({ name: 'x', instructions: 'y', tools: ['nope'] })
+      .expect(400);
   });
 
   it('DELETE /agents/:id removes agent', async () => {
