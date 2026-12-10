@@ -53,16 +53,40 @@ export type ToolSummary = {
   parameters: { name: string; type: string; description: string }[];
 };
 
+export type RunState =
+  | "perceiving"
+  | "reasoning"
+  | "acting"
+  | "observing"
+  | "iterating"
+  | "achieved"
+  | "exhausted"
+  | "failed";
+
+export type RunTransition = {
+  from: RunState | null;
+  to: RunState;
+  reason: string;
+  at: string;
+  iteration: number | null;
+  action?: { tool: string; args: unknown };
+  observation?: string;
+};
+
 export type AgentRun = {
   id: string;
   agentId: string;
   source: "manual" | "webhook" | "cron";
-  status: "succeeded" | "failed";
+  status: "running" | "succeeded" | "failed";
   input: string;
   output: string | null;
   error: string | null;
   durationMs: number;
   createdAt: string;
+  objective: string | null;
+  state: RunState | null;
+  iterations: number | null;
+  transitions: RunTransition[];
 };
 
 export type RunResult = { output: string };

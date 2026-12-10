@@ -1,11 +1,23 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Agent } from '@mastra/core/agent';
+import { z } from 'zod';
 import type { AgentRecord } from './agent.types.js';
-import { buildMastraTools } from '../tools/tools.registry.js';
+import {
+  describeEnabledTools,
+  executeTool,
+  validateToolCall,
+} from '../tools/tools.registry.js';
 import {
   AgentRunsRepository,
   type AgentRunSource,
 } from './agent-runs.repository.js';
+import {
+  runAgentLoop,
+  type LoopDecision,
+  type LoopObservation,
+  type LoopOutcome,
+  type LoopSnapshot,
+} from './agent-loop.js';
 
 export type AgentInvocationInput = {
   source: 'webhook' | 'cron';
@@ -13,15 +25,117 @@ export type AgentInvocationInput = {
 };
 
 const MAX_STORED_ERROR = 500;
+const MAX_STORED_VALUE = 2000;
+const DEFAULT_MAX_ITERATIONS = 10;
+const DEFAULT_MAX_DURATION_MS = 120_000;
+
+/** Masks provider secrets in any text stored or logged. */
+export function maskSecrets(raw: string): string {
+  return raw
+    .replace(/sk-[A-Za-z0-9_*.-]+/g, 'sk-***')
+    .replace(/Bearer\s+\S+/gi, 'Bearer ***');
+}
 
 /** Keeps a short, human-readable error for the history without provider secrets. */
 export function sanitizeRunError(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
-  return raw
-    .replace(/sk-[A-Za-z0-9_*.-]+/g, 'sk-***')
-    .replace(/Bearer\s+\S+/gi, 'Bearer ***')
-    .slice(0, MAX_STORED_ERROR);
+  return maskSecrets(raw).slice(0, MAX_STORED_ERROR);
 }
+
+/** Serializes a value for the history: secrets masked, size limited. */
+export function clipStoredValue(value: unknown): string {
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return maskSecrets(text ?? '').slice(0, MAX_STORED_VALUE);
+}
+
+const decisionSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('tool'), tool: z.string(), args: z.unknown() }),
+  z.object({ action: z.literal('final'), answer: z.string() }),
+]);
+
+/** Extracts and validates the model decision (JSON, optionally fenced). */
+export function parseDecision(
+  text: string,
+  enabledTools: string[],
+): LoopDecision {
+  const unfenced = text
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '');
+  const start = unfenced.indexOf('{');
+  const end = unfenced.lastIndexOf('}');
+  if (start === -1 || end <= start) {
+    return { kind: 'invalid', reason: 'the reply was not a JSON object' };
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(unfenced.slice(start, end + 1));
+  } catch {
+    return { kind: 'invalid', reason: 'the reply was not valid JSON' };
+  }
+  const parsed = decisionSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      kind: 'invalid',
+      reason: 'expected {"action":"tool",...} or {"action":"final",...}',
+    };
+  }
+  if (parsed.data.action === 'final') {
+    return { kind: 'final', answer: parsed.data.answer };
+  }
+  const check = validateToolCall(
+    enabledTools,
+    parsed.data.tool,
+    parsed.data.args ?? {},
+  );
+  if (!check.ok) return { kind: 'invalid', reason: check.reason };
+  return { kind: 'tool', tool: parsed.data.tool, args: check.args };
+}
+
+/** Etapa Perceber: assembles what the agent knows in this iteration. */
+export function buildPerception(
+  objective: string,
+  history: LoopObservation[],
+  tools: ReturnType<typeof describeEnabledTools>,
+): string {
+  const lines = [`OBJECTIVE:\n${objective}`, ''];
+  if (tools.length === 0) {
+    lines.push('TOOLS: none. Answer directly.');
+  } else {
+    lines.push(
+      'TOOLS (you may call exactly one per step):',
+      ...tools.map(
+        (tool) =>
+          `- ${tool.id}: ${tool.description} Arguments (JSON schema): ${JSON.stringify(tool.parameters)}`,
+      ),
+    );
+  }
+  lines.push('');
+  if (history.length === 0) {
+    lines.push('PREVIOUS STEPS: none yet.');
+  } else {
+    lines.push(
+      'PREVIOUS STEPS:',
+      ...history.map(
+        (item) =>
+          `#${item.iteration} ${
+            item.tool
+              ? `called ${item.tool} with ${clipStoredValue(item.args)}`
+              : 'no action'
+          } -> ${item.result}`,
+      ),
+    );
+  }
+  lines.push(
+    '',
+    'Reply with ONLY one JSON object, no other text:',
+    '{"action":"tool","tool":"<tool id>","args":{...}} to use a tool, or',
+    '{"action":"final","answer":"<final answer>"} when the objective is achieved.',
+  );
+  return lines.join('\n');
+}
+
+export class AgentRunFailedError extends Error {}
 
 @Injectable()
 export class AgentRuntimeService {
@@ -29,72 +143,155 @@ export class AgentRuntimeService {
 
   constructor(private readonly runsRepository: AgentRunsRepository) {}
 
+  private get maxIterations(): number {
+    return positiveInt(
+      process.env.AGENT_LOOP_MAX_ITERATIONS,
+      DEFAULT_MAX_ITERATIONS,
+    );
+  }
+
+  private get maxDurationMs(): number {
+    return positiveInt(
+      process.env.AGENT_LOOP_MAX_DURATION_MS,
+      DEFAULT_MAX_DURATION_MS,
+    );
+  }
+
+  /** Mastra is used only as the model client: one generation per decision, no tools. */
   private buildAgent(agent: AgentRecord): Agent {
     return new Agent({
       id: agent.id,
       name: agent.name,
       instructions: agent.instructions,
       model: agent.model,
-      tools: buildMastraTools(agent.tools),
     });
   }
 
-  /** Runs the model once and records the outcome in the run history. */
+  /** Runs the platform loop, mirrors it in the run history and returns the final answer. */
   private async execute(
     agent: AgentRecord,
     source: AgentRunSource,
     prompt: string,
   ): Promise<string> {
     const startedAt = Date.now();
-    try {
-      const result = await this.buildAgent(agent).generate(prompt, {
-        modelSettings: { temperature: agent.temperature },
-      });
-      await this.record(agent, source, prompt, startedAt, {
-        status: 'succeeded',
-        output: result.text,
-      });
-      this.logger.log(
-        `Agent ${agent.id} (${agent.name}) executed via ${source}`,
-      );
-      return result.text;
-    } catch (error) {
-      await this.record(agent, source, prompt, startedAt, {
-        status: 'failed',
-        error: sanitizeRunError(error),
-      });
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.error(
-        `Agent ${agent.id} (${agent.name}) execution failed via ${source}: ${message}`,
-      );
-      throw error;
-    }
+    const runId = await this.startRecord(agent, source, prompt);
+    const model = this.buildAgent(agent);
+
+    const outcome = await runAgentLoop({
+      objective: prompt,
+      maxIterations: this.maxIterations,
+      maxDurationMs: this.maxDurationMs,
+      now: Date.now,
+      clip: clipStoredValue,
+      decide: async ({ objective, history }) => {
+        const perception = buildPerception(
+          objective,
+          history,
+          describeEnabledTools(agent.tools),
+        );
+        const result = await model.generate(perception, {
+          modelSettings: { temperature: agent.temperature },
+        });
+        return parseDecision(result.text, agent.tools);
+      },
+      act: (tool, args) => executeTool(agent.tools, tool, args),
+      onChange: (snapshot) => this.recordProgress(runId, agent, snapshot),
+    });
+
+    await this.recordFinish(runId, agent, outcome, Date.now() - startedAt);
+    return this.settle(agent, source, outcome);
   }
 
-  private async record(
+  private settle(
+    agent: AgentRecord,
+    source: AgentRunSource,
+    outcome: LoopOutcome,
+  ): string {
+    const label = `Agent ${agent.id} (${agent.name}) via ${source}`;
+    if (outcome.state === 'achieved') {
+      this.logger.log(
+        `${label} achieved the objective in ${outcome.snapshot.iterations} iteration(s)`,
+      );
+      return outcome.output;
+    }
+    if (outcome.state === 'exhausted') {
+      this.logger.error(`${label} stopped: ${outcome.reason}`);
+      throw new AgentRunFailedError(outcome.reason);
+    }
+    const message =
+      outcome.error instanceof Error
+        ? outcome.error.message
+        : String(outcome.error);
+    this.logger.error(`${label} failed: ${message}`);
+    throw outcome.error instanceof Error
+      ? outcome.error
+      : new AgentRunFailedError(message);
+  }
+
+  private async startRecord(
     agent: AgentRecord,
     source: AgentRunSource,
     input: string,
-    startedAt: number,
-    outcome:
-      | { status: 'succeeded'; output: string }
-      | { status: 'failed'; error: string },
-  ): Promise<void> {
+  ): Promise<string | null> {
     try {
-      await this.runsRepository.create({
+      return await this.runsRepository.start({
         agentId: agent.id,
         source,
         input,
-        durationMs: Date.now() - startedAt,
-        ...outcome,
       });
     } catch (error) {
-      // History is best-effort: never let it break the run itself.
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.warn(
-        `Could not record run for agent ${agent.id}: ${message}`,
-      );
+      this.warnRecord(agent, error);
+      return null;
     }
+  }
+
+  private async recordProgress(
+    runId: string | null,
+    agent: AgentRecord,
+    snapshot: LoopSnapshot,
+  ): Promise<void> {
+    if (!runId) return;
+    try {
+      await this.runsRepository.progress(runId, snapshot);
+    } catch (error) {
+      // History is best-effort: never let it break the run itself.
+      this.warnRecord(agent, error);
+    }
+  }
+
+  private async recordFinish(
+    runId: string | null,
+    agent: AgentRecord,
+    outcome: LoopOutcome,
+    durationMs: number,
+  ): Promise<void> {
+    if (!runId) return;
+    const base = { ...outcome.snapshot, durationMs };
+    try {
+      if (outcome.state === 'achieved') {
+        await this.runsRepository.finish(runId, {
+          ...base,
+          status: 'succeeded',
+          output: outcome.output,
+        });
+      } else {
+        await this.runsRepository.finish(runId, {
+          ...base,
+          status: 'failed',
+          error:
+            outcome.state === 'exhausted'
+              ? outcome.reason
+              : sanitizeRunError(outcome.error),
+        });
+      }
+    } catch (error) {
+      this.warnRecord(agent, error);
+    }
+  }
+
+  private warnRecord(agent: AgentRecord, error: unknown): void {
+    const message = error instanceof Error ? error.message : String(error);
+    this.logger.warn(`Could not record run for agent ${agent.id}: ${message}`);
   }
 
   async invoke(agent: AgentRecord, input: AgentInvocationInput): Promise<void> {
@@ -107,8 +304,13 @@ export class AgentRuntimeService {
     await this.execute(agent, input.source, prompt);
   }
 
-  /** Runs the agent once with a user prompt and waits for the model output. */
+  /** Runs the agent once with a user prompt and waits for the final answer. */
   async run(agent: AgentRecord, prompt: string): Promise<string> {
     return this.execute(agent, 'manual', prompt);
   }
+}
+
+function positiveInt(raw: string | undefined, fallback: number): number {
+  const value = Number(raw);
+  return Number.isInteger(value) && value > 0 ? value : fallback;
 }

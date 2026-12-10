@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Markdown } from "@/components/ui/markdown";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAgentRuns } from "@/hooks/agents";
-import type { AgentRun } from "@/lib/api/types";
+import type { AgentRun, RunState, RunTransition } from "@/lib/api/types";
 import { formatDateTime, formatDuration } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -13,6 +13,58 @@ const SOURCE: Record<AgentRun["source"], { label: string; tone: BadgeTone }> = {
   webhook: { label: "Webhook", tone: "warn" },
   cron: { label: "Schedule", tone: "info" },
 };
+
+const STATE: Record<RunState, { label: string; tone: BadgeTone }> = {
+  perceiving: { label: "Perceiving", tone: "info" },
+  reasoning: { label: "Reasoning", tone: "info" },
+  acting: { label: "Acting", tone: "info" },
+  observing: { label: "Observing", tone: "info" },
+  iterating: { label: "Iterating", tone: "info" },
+  achieved: { label: "Achieved", tone: "ok" },
+  exhausted: { label: "Exhausted", tone: "warn" },
+  failed: { label: "Failed", tone: "fail" },
+};
+
+function formatArgs(args: unknown): string {
+  return typeof args === "string" ? args : JSON.stringify(args);
+}
+
+function Timeline({ transitions }: { transitions: RunTransition[] }) {
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer font-mono text-xs text-muted">
+        Timeline · {transitions.length}{" "}
+        {transitions.length === 1 ? "transition" : "transitions"}
+      </summary>
+      <ol className="mt-2 space-y-1.5 border-l border-line pl-3">
+        {transitions.map((t, index) => (
+          <li key={index} className="space-y-0.5">
+            <p className="flex flex-wrap items-center gap-x-2 text-xs">
+              <span className="font-mono text-muted">
+                {t.iteration ? `#${t.iteration}` : "–"}
+              </span>
+              <span>
+                {t.from ? `${STATE[t.from].label} → ` : "Start → "}
+                <strong>{STATE[t.to].label}</strong>
+              </span>
+              <span className="text-muted">{t.reason}</span>
+            </p>
+            {t.action ? (
+              <p className="font-mono text-xs break-words">
+                Action: {t.action.tool}({formatArgs(t.action.args)})
+              </p>
+            ) : null}
+            {t.observation ? (
+              <p className="font-mono text-xs break-words whitespace-pre-wrap">
+                Observation: {t.observation}
+              </p>
+            ) : null}
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
 
 function Dot({ className }: { className?: string }) {
   return (
@@ -54,15 +106,27 @@ function Column({
 
 function RunItem({ run }: { run: AgentRun }) {
   const failed = run.status === "failed";
+  const running = run.status === "running";
+  const state = run.state ? STATE[run.state] : null;
   const source = SOURCE[run.source];
   return (
     <li className="space-y-2 border-t border-line px-4 py-3 first:border-t-0">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <Badge tone={failed ? "fail" : "ok"}>
+        <Badge tone={running ? "info" : failed ? "fail" : "ok"}>
           <Dot />
-          {failed ? "Failed" : "Succeeded"}
+          {running ? "Running" : failed ? "Failed" : "Succeeded"}
         </Badge>
         <Badge tone={source.tone}>{source.label}</Badge>
+        {state ? (
+          <Badge tone={state.tone} title="Loop state">
+            State: {state.label}
+          </Badge>
+        ) : null}
+        {run.iterations ? (
+          <span className="font-mono text-xs text-muted">
+            {run.iterations} {run.iterations === 1 ? "iteration" : "iterations"}
+          </span>
+        ) : null}
         <span className="font-mono text-xs text-muted">
           {formatDuration(run.durationMs)}
         </span>
@@ -72,7 +136,11 @@ function RunItem({ run }: { run: AgentRun }) {
       </div>
       <div className="grid gap-x-8 gap-y-2 md:grid-cols-2">
         <Column label="INPUT">{run.input}</Column>
-        {failed ? (
+        {running ? (
+          <Column label="OUTPUT">
+            <span className="text-muted">In progress…</span>
+          </Column>
+        ) : failed ? (
           <Column label="ERROR" tone="fail">
             <span className="text-tag-fail">
               {run.error ?? "The run failed."}
@@ -84,6 +152,9 @@ function RunItem({ run }: { run: AgentRun }) {
           </Column>
         )}
       </div>
+      {run.transitions.length > 0 ? (
+        <Timeline transitions={run.transitions} />
+      ) : null}
     </li>
   );
 }

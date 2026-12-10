@@ -1,0 +1,239 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  isTransitionAllowed,
+  runAgentLoop,
+  type LoopDecision,
+  type LoopDeps,
+  type RunState,
+} from './agent-loop.js';
+
+function setup(
+  decisions: (LoopDecision | Error)[],
+  overrides: Partial<LoopDeps> = {},
+) {
+  let tick = 0;
+  const queue = [...decisions];
+  const onChange = vi.fn();
+  const act = vi.fn().mockResolvedValue({ temperature: 25 });
+  const decide = vi.fn(async () => {
+    const next = queue.shift();
+    if (!next) throw new Error('no more decisions');
+    if (next instanceof Error) throw next;
+    return next;
+  });
+  const deps: LoopDeps = {
+    objective: 'temp in SP',
+    maxIterations: 5,
+    maxDurationMs: 1000,
+    now: () => (tick += 1),
+    decide,
+    act,
+    onChange,
+    clip: (value) =>
+      typeof value === 'string' ? value : JSON.stringify(value),
+    ...overrides,
+  };
+  return { deps, onChange, act, decide };
+}
+
+const tool = (args: unknown = { latitude: 1, longitude: 2 }): LoopDecision => ({
+  kind: 'tool',
+  tool: 'get_temperature',
+  args,
+});
+
+describe('state machine', () => {
+  it('allows the documented transitions only', () => {
+    expect(isTransitionAllowed(null, 'perceiving')).toBe(true);
+    expect(isTransitionAllowed('perceiving', 'reasoning')).toBe(true);
+    expect(isTransitionAllowed('reasoning', 'acting')).toBe(true);
+    expect(isTransitionAllowed('reasoning', 'achieved')).toBe(true);
+    expect(isTransitionAllowed('reasoning', 'iterating')).toBe(true);
+    expect(isTransitionAllowed('acting', 'observing')).toBe(true);
+    expect(isTransitionAllowed('observing', 'iterating')).toBe(true);
+    expect(isTransitionAllowed('iterating', 'perceiving')).toBe(true);
+    expect(isTransitionAllowed('iterating', 'exhausted')).toBe(true);
+    expect(isTransitionAllowed('acting', 'failed')).toBe(true);
+    expect(isTransitionAllowed('observing', 'exhausted')).toBe(true);
+  });
+
+  it('rejects invalid transitions and anything leaving a terminal state', () => {
+    expect(isTransitionAllowed(null, 'reasoning')).toBe(false);
+    expect(isTransitionAllowed('perceiving', 'acting')).toBe(false);
+    expect(isTransitionAllowed('reasoning', 'observing')).toBe(false);
+    expect(isTransitionAllowed('acting', 'achieved')).toBe(false);
+    for (const terminal of ['achieved', 'exhausted', 'failed'] as RunState[]) {
+      expect(isTransitionAllowed(terminal, 'perceiving')).toBe(false);
+      expect(isTransitionAllowed(terminal, 'failed')).toBe(false);
+    }
+  });
+});
+
+describe('runAgentLoop', () => {
+  it('CA1/CA5: runs the full cycle with a tool and ends achieved', async () => {
+    const { deps, act } = setup([
+      tool(),
+      { kind: 'final', answer: 'It is 25°C' },
+    ]);
+
+    const outcome = await runAgentLoop(deps);
+
+    expect(outcome.state).toBe('achieved');
+    expect(outcome.state === 'achieved' && outcome.output).toBe('It is 25°C');
+    expect(act).toHaveBeenCalledWith('get_temperature', {
+      latitude: 1,
+      longitude: 2,
+    });
+    expect(outcome.snapshot.iterations).toBe(2);
+    const path = outcome.snapshot.transitions.map((t) => t.to);
+    expect(path).toEqual([
+      'perceiving',
+      'reasoning',
+      'acting',
+      'observing',
+      'iterating',
+      'perceiving',
+      'reasoning',
+      'achieved',
+    ]);
+    outcome.snapshot.transitions.forEach((t, i, all) => {
+      expect(isTransitionAllowed(t.from, t.to)).toBe(true);
+      expect(t.from).toBe(i === 0 ? null : all[i - 1]?.to);
+    });
+  });
+
+  it('CA2: finishes in one iteration without tools', async () => {
+    const { deps, act } = setup([{ kind: 'final', answer: 'hi' }]);
+    const outcome = await runAgentLoop(deps);
+
+    expect(outcome.state).toBe('achieved');
+    expect(outcome.snapshot.iterations).toBe(1);
+    expect(outcome.snapshot.transitions.map((t) => t.to)).toEqual([
+      'perceiving',
+      'reasoning',
+      'achieved',
+    ]);
+    expect(act).not.toHaveBeenCalled();
+  });
+
+  it('CA3: passes the objective and accumulated history to every decision', async () => {
+    const { deps, decide } = setup([tool(), { kind: 'final', answer: 'x' }]);
+    await runAgentLoop(deps);
+
+    const calls = decide.mock.calls as unknown as {
+      objective: string;
+      history: unknown[];
+    }[][];
+    expect(calls[0]?.[0]?.objective).toBe('temp in SP');
+    expect(calls[1]?.[0]?.objective).toBe('temp in SP');
+    expect(calls[0]?.[0]?.history).toHaveLength(0);
+    expect(calls[1]?.[0]?.history).toHaveLength(1);
+  });
+
+  it('CA4/CA17: persists after each transition and survives persistence errors', async () => {
+    const { deps, onChange } = setup([{ kind: 'final', answer: 'ok' }]);
+    onChange.mockRejectedValue(new Error('db down'));
+
+    const outcome = await runAgentLoop(deps);
+
+    expect(outcome.state).toBe('achieved');
+    expect(onChange).toHaveBeenCalledTimes(3);
+    expect(onChange.mock.calls[0]?.[0]).toMatchObject({
+      state: 'perceiving',
+      iterations: 1,
+    });
+  });
+
+  it('CA6: records action and observation on the transitions', async () => {
+    const { deps } = setup([tool(), { kind: 'final', answer: 'x' }]);
+    const { snapshot } = await runAgentLoop(deps);
+
+    const acting = snapshot.transitions.find((t) => t.to === 'acting');
+    const observing = snapshot.transitions.find((t) => t.to === 'observing');
+    expect(acting?.action?.tool).toBe('get_temperature');
+    expect(observing?.observation).toBe('{"temperature":25}');
+    expect(observing?.iteration).toBe(1);
+  });
+
+  it('CA7: a tool error becomes an observation and the run continues', async () => {
+    const { deps, act, decide } = setup([
+      tool(),
+      { kind: 'final', answer: 'recovered' },
+    ]);
+    act.mockRejectedValue(new Error('weather down'));
+
+    const outcome = await runAgentLoop(deps);
+
+    expect(outcome.state).toBe('achieved');
+    const second = decide.mock.calls[1] as unknown as [
+      { history: { result: string }[] },
+    ];
+    expect(second[0].history[0]?.result).toBe('Tool error: weather down');
+  });
+
+  it('CA8: stops with exhausted when the iteration limit is reached', async () => {
+    const { deps, act } = setup([tool(), tool(), tool(), tool()], {
+      maxIterations: 3,
+    });
+
+    const outcome = await runAgentLoop(deps);
+
+    expect(outcome.state).toBe('exhausted');
+    expect(outcome.state === 'exhausted' && outcome.reason).toBe(
+      'iteration limit reached',
+    );
+    expect(outcome.snapshot.iterations).toBe(3);
+    expect(act).toHaveBeenCalledTimes(3);
+  });
+
+  it('CA9: stops with exhausted when the time limit is reached', async () => {
+    let clock = 0;
+    const { deps, decide } = setup([tool(), tool()], {
+      maxDurationMs: 100,
+      now: () => clock,
+    });
+    decide.mockImplementation(async () => {
+      clock += 150;
+      return tool();
+    });
+
+    const outcome = await runAgentLoop(deps);
+
+    expect(outcome.state).toBe('exhausted');
+    expect(outcome.state === 'exhausted' && outcome.reason).toBe(
+      'time limit reached',
+    );
+    expect(outcome.snapshot.transitions.at(-1)?.to).toBe('exhausted');
+  });
+
+  it('CA10: an invalid decision is recorded, counts as an iteration and runs no action', async () => {
+    const { deps, act } = setup([
+      { kind: 'invalid', reason: 'unknown tool' },
+      { kind: 'final', answer: 'done' },
+    ]);
+
+    const outcome = await runAgentLoop(deps);
+
+    expect(outcome.state).toBe('achieved');
+    expect(outcome.snapshot.iterations).toBe(2);
+    expect(act).not.toHaveBeenCalled();
+    const invalid = outcome.snapshot.transitions.find(
+      (t) => t.reason === 'invalid model decision',
+    );
+    expect(invalid?.observation).toContain('unknown tool');
+  });
+
+  it('CA11: a model failure ends the run in failed', async () => {
+    const boom = new Error('provider down');
+    const { deps } = setup([boom]);
+
+    const outcome = await runAgentLoop(deps);
+
+    expect(outcome.state).toBe('failed');
+    expect(outcome.state === 'failed' && outcome.error).toBe(boom);
+    expect(outcome.snapshot.transitions.at(-1)).toMatchObject({
+      from: 'reasoning',
+      to: 'failed',
+    });
+  });
+});

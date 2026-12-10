@@ -2,9 +2,10 @@ import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { PG_POOL } from '../database/database.constants.js';
+import type { RunState, RunTransition } from './agent-loop.js';
 
 export type AgentRunSource = 'manual' | 'webhook' | 'cron';
-export type AgentRunStatus = 'succeeded' | 'failed';
+export type AgentRunStatus = 'running' | 'succeeded' | 'failed';
 
 export type AgentRunResponse = {
   id: string;
@@ -16,6 +17,10 @@ export type AgentRunResponse = {
   error: string | null;
   durationMs: number;
   createdAt: string;
+  objective: string | null;
+  state: RunState | null;
+  iterations: number | null;
+  transitions: RunTransition[];
 };
 
 type RunRow = {
@@ -28,13 +33,26 @@ type RunRow = {
   error: string | null;
   duration_ms: number;
   created_at: Date;
+  objective: string | null;
+  state: RunState | null;
+  iterations: number | null;
+  transitions: RunTransition[] | null;
 };
 
 export type NewAgentRun = {
   agentId: string;
   source: AgentRunSource;
-  status: AgentRunStatus;
   input: string;
+};
+
+export type AgentRunProgress = {
+  state: RunState;
+  iterations: number;
+  transitions: RunTransition[];
+};
+
+export type AgentRunFinish = AgentRunProgress & {
+  status: 'succeeded' | 'failed';
   output?: string | null;
   error?: string | null;
   durationMs: number;
@@ -44,18 +62,49 @@ export type NewAgentRun = {
 export class AgentRunsRepository {
   constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
 
-  async create(run: NewAgentRun): Promise<void> {
+  /** Creates the run in `running` status; the input is also the objective. */
+  async start(run: NewAgentRun): Promise<string> {
+    const id = randomUUID();
     await this.pool.query(
       `
-        INSERT INTO agent_runs (id, agent_id, source, status, input, output, error, duration_ms)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        INSERT INTO agent_runs (id, agent_id, source, status, input, objective, duration_ms)
+        VALUES ($1, $2, $3, 'running', $4, $4, 0)
+      `,
+      [id, run.agentId, run.source, run.input],
+    );
+    return id;
+  }
+
+  async progress(id: string, progress: AgentRunProgress): Promise<void> {
+    await this.pool.query(
+      `
+        UPDATE agent_runs
+        SET state = $2, iterations = $3, transitions = $4::jsonb
+        WHERE id = $1
       `,
       [
-        randomUUID(),
-        run.agentId,
-        run.source,
+        id,
+        progress.state,
+        progress.iterations,
+        JSON.stringify(progress.transitions),
+      ],
+    );
+  }
+
+  async finish(id: string, run: AgentRunFinish): Promise<void> {
+    await this.pool.query(
+      `
+        UPDATE agent_runs
+        SET status = $2, state = $3, iterations = $4, transitions = $5::jsonb,
+            output = $6, error = $7, duration_ms = $8
+        WHERE id = $1
+      `,
+      [
+        id,
         run.status,
-        run.input,
+        run.state,
+        run.iterations,
+        JSON.stringify(run.transitions),
         run.output ?? null,
         run.error ?? null,
         run.durationMs,
@@ -66,7 +115,8 @@ export class AgentRunsRepository {
   async findByAgent(agentId: string, limit = 50): Promise<AgentRunResponse[]> {
     const result = await this.pool.query<RunRow>(
       `
-        SELECT id, agent_id, source, status, input, output, error, duration_ms, created_at
+        SELECT id, agent_id, source, status, input, output, error, duration_ms, created_at,
+               objective, state, iterations, transitions
         FROM agent_runs
         WHERE agent_id = $1
         ORDER BY created_at DESC
@@ -85,6 +135,10 @@ export class AgentRunsRepository {
       error: row.error,
       durationMs: row.duration_ms,
       createdAt: row.created_at.toISOString(),
+      objective: row.objective,
+      state: row.state,
+      iterations: row.iterations,
+      transitions: row.transitions ?? [],
     }));
   }
 }

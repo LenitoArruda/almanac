@@ -1,5 +1,5 @@
 import { createTool } from '@mastra/core/tools';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { getTemperature, getTemperatureInputSchema } from './weather.tool.js';
 
 export type ToolSummary = {
@@ -51,6 +51,63 @@ export function listTools(): ToolSummary[] {
 
 export function isKnownToolId(id: string): boolean {
   return TOOL_DEFINITIONS.some((tool) => tool.id === id);
+}
+
+export type ToolCatalogEntry = {
+  id: string;
+  description: string;
+  parameters: Record<string, unknown>;
+};
+
+/** Describes the enabled tools (id, description, JSON schema) for the model. */
+export function describeEnabledTools(ids: string[]): ToolCatalogEntry[] {
+  return TOOL_DEFINITIONS.filter((tool) => ids.includes(tool.id)).map(
+    (tool) => ({
+      id: tool.id,
+      description: tool.description,
+      parameters: z.toJSONSchema(tool.inputSchema) as Record<string, unknown>,
+    }),
+  );
+}
+
+/** Checks that a tool is enabled and the arguments match its schema. */
+export function validateToolCall(
+  ids: string[],
+  id: string,
+  args: unknown,
+): { ok: true; args: unknown } | { ok: false; reason: string } {
+  const definition = TOOL_DEFINITIONS.find((tool) => tool.id === id);
+  if (!definition || !ids.includes(id)) {
+    return { ok: false, reason: `tool "${id}" is not enabled for this agent` };
+  }
+  const parsed = definition.inputSchema.safeParse(args);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      reason: `invalid arguments for tool "${id}": ${parsed.error.issues
+        .map((issue) => `${issue.path.join('.')} ${issue.message}`)
+        .join('; ')}`,
+    };
+  }
+  return { ok: true, args: parsed.data };
+}
+
+/**
+ * Executes an enabled tool outside any model runtime. Throws when the tool is
+ * not enabled or the arguments do not match its schema.
+ */
+export async function executeTool(
+  ids: string[],
+  id: string,
+  args: unknown,
+): Promise<unknown> {
+  const check = validateToolCall(ids, id, args);
+  if (!check.ok) throw new Error(check.reason);
+  const definition = TOOL_DEFINITIONS.find((tool) => tool.id === id);
+  if (!definition) throw new Error(`Unknown tool "${id}"`);
+  return (definition.execute as (input: unknown) => Promise<unknown>)(
+    check.args,
+  );
 }
 
 /** Builds the Mastra tools for the enabled ids (unknown ids are ignored). */

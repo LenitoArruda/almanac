@@ -17,6 +17,10 @@ function makeRun(overrides: Partial<AgentRun> = {}): AgentRun {
     error: null,
     durationMs: 1250,
     createdAt: "2026-12-09T10:00:00.000Z",
+    objective: null,
+    state: null,
+    iterations: null,
+    transitions: [],
     ...overrides,
   };
 }
@@ -90,6 +94,67 @@ describe("run history", () => {
       within(items[1] as HTMLElement).getByText("ERROR"),
     ).toBeInTheDocument();
     expect(screen.getByText("Showing 2 most recent runs.")).toBeInTheDocument();
+  });
+
+  it("shows loop state, iterations and the transition timeline", async () => {
+    const agent = serve([
+      makeRun({
+        state: "achieved",
+        iterations: 2,
+        transitions: [
+          {
+            from: null,
+            to: "perceiving",
+            reason: "run started",
+            at: "2026-12-09T10:00:00.000Z",
+            iteration: 1,
+          },
+          {
+            from: "reasoning",
+            to: "acting",
+            reason: "model chose a tool",
+            at: "2026-12-09T10:00:01.000Z",
+            iteration: 1,
+            action: { tool: "get_temperature", args: { latitude: 1 } },
+          },
+          {
+            from: "acting",
+            to: "observing",
+            reason: "action completed",
+            at: "2026-12-09T10:00:02.000Z",
+            iteration: 1,
+            observation: '{"temperature":25}',
+          },
+        ],
+      }),
+    ]);
+    const { user } = renderApp(`/agents/${agent.id}`);
+    expect(await screen.findByText("State: Achieved")).toBeInTheDocument();
+    expect(screen.getByText("2 iterations")).toBeInTheDocument();
+    await user.click(screen.getByText(/Timeline · 3 transitions/));
+    expect(
+      screen.getByText('Action: get_temperature({"latitude":1})'),
+    ).toBeVisible();
+    expect(screen.getByText('Observation: {"temperature":25}')).toBeVisible();
+  });
+
+  it("shows a running run as in progress and keeps old runs working", async () => {
+    const agent = serve([
+      makeRun({
+        id: "1",
+        status: "running",
+        output: null,
+        state: "reasoning",
+        iterations: 1,
+      }),
+      makeRun({ id: "2" }),
+    ]);
+    renderApp(`/agents/${agent.id}`);
+    expect(await screen.findByText("Running")).toBeInTheDocument();
+    expect(screen.getByText("State: Reasoning")).toBeInTheDocument();
+    expect(screen.getByText("In progress…")).toBeInTheDocument();
+    expect(screen.getByText("Succeeded")).toBeInTheDocument();
+    expect(screen.queryAllByText(/Timeline/)).toHaveLength(0);
   });
 
   it("shows an error state and refreshes after a manual run", async () => {

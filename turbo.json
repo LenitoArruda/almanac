@@ -4,6 +4,8 @@
   "globalEnv": [
     "DATABASE_URL",
     "MASTRA_MODEL",
+    "AGENT_LOOP_MAX_ITERATIONS",
+    "AGENT_LOOP_MAX_DURATION_MS",
     "OPENAI_API_KEY",
     "PORT",
     "NODE_ENV",

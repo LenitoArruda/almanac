@@ -22,7 +22,8 @@ Estado atual:
 - ✅ CORS na API restrito à origem `WEB_ORIGIN`
 - ✅ Modelo/temperatura/status por agente, execução manual síncrona (`POST /agents/:id/run`) e histórico de runs persistido (`GET /agents/:id/runs`, spec 003)
 - ✅ Tools de agentes: registro central (`GET /tools`), habilitação por agente e tool `get_temperature` via Open-Meteo (spec 004)
-- ⏳ Execução avançada/verificação de agente (histórico de runs, streaming, health check)
+- ✅ Loop do agente controlado pela plataforma (Perceber → Raciocinar → Agir → Observar → Iterar) com estado, objetivo e transições registradas no histórico de runs (spec 009); a Mastra é usada só como cliente do modelo
+- ⏳ Verificação de agente e streaming
 
 ---
 
@@ -53,7 +54,8 @@ apps/api/
 │   ├── 001_create_agents.sql
 │   ├── 002_add_agent_model_settings.sql
 │   ├── 003_create_agent_runs.sql
-│   └── 004_add_agent_tools.sql
+│   ├── 004_add_agent_tools.sql
+│   └── 005_add_agent_run_loop.sql
 ├── scripts/
 │   └── migrate.mjs
 ├── src/
@@ -75,6 +77,7 @@ apps/api/
 │           ├── agent-runs.controller.ts
 │           ├── agent-trigger.service.ts
 │           ├── agent-runtime.service.ts
+│           ├── agent-loop.ts
 │           ├── agent.schema.ts
 │           └── agent.types.ts
 ├── test/
@@ -137,16 +140,18 @@ Fluxo atual do domínio de agentes:
 
 Variáveis de ambiente relevantes:
 
-| Variável             | Uso                                                                                      | Estado                                      |
-| -------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `PORT`               | Porta HTTP da API. Default do código: `3000`; `.env.example`: `3333`                     | ✅                                          |
-| `NODE_ENV`           | Ambiente de execução (`development` no exemplo)                                          | ✅                                          |
-| `WEB_ORIGIN`         | Origem do web (`http://localhost:5173`) para CORS                                        | ✅ CORS da API (sem ela, CORS desabilitado) |
-| `DATABASE_URL`       | Conexão PostgreSQL da API                                                                | ✅                                          |
-| `MASTRA_MODEL`       | Modelo padrão de novos agentes (default: `openai/gpt-4o-mini`); cada agente guarda o seu | ✅                                          |
-| `OPENAI_API_KEY`     | Chave do provider (quando o modelo exigir OpenAI)                                        | ✅ conforme modelo                          |
-| `OBSERVE_APP_KEY`    | Chave do NestJS Observe                                                                  | ✅ opcional                                 |
-| `OBSERVE_APP_SECRET` | Segredo do NestJS Observe                                                                | ✅ opcional                                 |
+| Variável                     | Uso                                                                                      | Estado                                      |
+| ---------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `PORT`                       | Porta HTTP da API. Default do código: `3000`; `.env.example`: `3333`                     | ✅                                          |
+| `NODE_ENV`                   | Ambiente de execução (`development` no exemplo)                                          | ✅                                          |
+| `WEB_ORIGIN`                 | Origem do web (`http://localhost:5173`) para CORS                                        | ✅ CORS da API (sem ela, CORS desabilitado) |
+| `DATABASE_URL`               | Conexão PostgreSQL da API                                                                | ✅                                          |
+| `MASTRA_MODEL`               | Modelo padrão de novos agentes (default: `openai/gpt-4o-mini`); cada agente guarda o seu | ✅                                          |
+| `AGENT_LOOP_MAX_ITERATIONS`  | Máximo de iterações por run do loop (default 10)                                         | ✅ opcional                                 |
+| `AGENT_LOOP_MAX_DURATION_MS` | Tempo máximo por run em ms (default 120000)                                              | ✅ opcional                                 |
+| `OPENAI_API_KEY`             | Chave do provider (quando o modelo exigir OpenAI)                                        | ✅ conforme modelo                          |
+| `OBSERVE_APP_KEY`            | Chave do NestJS Observe                                                                  | ✅ opcional                                 |
+| `OBSERVE_APP_SECRET`         | Segredo do NestJS Observe                                                                | ✅ opcional                                 |
 
 - Crie `.env` a partir de `.env.example`; nunca versione `.env`.
 - O boot da API valida `DATABASE_URL`.
@@ -178,6 +183,7 @@ Variáveis de ambiente relevantes:
 | PostgreSQL como fonte de verdade                               | Persistência relacional simples para CRUD                            | ✅          |
 | `pg` + SQL migration simples                                   | Menor complexidade para v1; sem ORM pesado                           | ✅          |
 | Mastra (`@mastra/core`) como runtime mínimo                    | Reaproveitar runtime de agente sem acoplar CRUD ao Mastra            | ✅          |
+| Loop do agente na plataforma (Mastra só gera, sem tools)       | Controle de etapas, limites e estado observável (spec 009)           | ✅          |
 | `@nestjs/schedule` para cron                                   | Pacote first-party Nest para agendamento                             | ✅          |
 | Observabilidade com `@nestjs/observe`                          | Traces, logs e métricas no scaffold da API                           | ✅ opcional |
 | Web em Vite + React Router + TanStack Query + RHF/zod          | SPA sem SSR; server state, rotas e formulários com libs consolidadas | ✅          |
