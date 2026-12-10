@@ -19,6 +19,8 @@ export type AgentFormValues = {
   cronEnabled: boolean;
   cronExpression: string;
   cronPrompt: string;
+  agentTriggerEnabled: boolean;
+  agentTargetId: string;
 };
 
 export const DEFAULT_MODEL = "openai/gpt-4o-mini";
@@ -35,6 +37,8 @@ export const emptyFormValues: AgentFormValues = {
   cronEnabled: false,
   cronExpression: "",
   cronPrompt: "",
+  agentTriggerEnabled: false,
+  agentTargetId: "",
 };
 
 export function valuesFromAgent(agent: Agent): AgentFormValues {
@@ -50,6 +54,8 @@ export function valuesFromAgent(agent: Agent): AgentFormValues {
     cronEnabled: Boolean(agent.trigger?.cron?.enabled),
     cronExpression: agent.trigger?.cron?.expression ?? "",
     cronPrompt: agent.trigger?.cron?.prompt ?? "",
+    agentTriggerEnabled: Boolean(agent.trigger?.agent?.enabled),
+    agentTargetId: agent.trigger?.agent?.agentId ?? "",
   };
 }
 
@@ -84,6 +90,8 @@ export const agentFormSchema = z
       .string()
       .trim()
       .max(20000, "Schedule prompt must be at most 20000 characters."),
+    agentTriggerEnabled: z.boolean(),
+    agentTargetId: z.string(),
   })
   .superRefine((value, ctx) => {
     const temperature = Number(value.temperature);
@@ -97,6 +105,13 @@ export const agentFormSchema = z
         code: "custom",
         path: ["temperature"],
         message: "Temperature must be a number between 0 and 2.",
+      });
+    }
+    if (value.agentTriggerEnabled && !value.agentTargetId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["agentTargetId"],
+        message: "Select the agent to run when this one finishes.",
       });
     }
     if (!value.cronEnabled) return;
@@ -118,7 +133,10 @@ function toTriggerInput(values: AgentFormValues): TriggerInput | null {
     const prompt = values.cronPrompt.trim();
     if (prompt) trigger.cron.prompt = prompt;
   }
-  return trigger.webhook || trigger.cron ? trigger : null;
+  if (values.agentTriggerEnabled && values.agentTargetId) {
+    trigger.agent = { enabled: true, agentId: values.agentTargetId };
+  }
+  return trigger.webhook || trigger.cron || trigger.agent ? trigger : null;
 }
 
 export function buildCreatePayload(
@@ -145,6 +163,8 @@ function triggerSignature(values: AgentFormValues): string {
     values.cronEnabled,
     values.cronEnabled ? values.cronExpression.trim() : "",
     values.cronEnabled ? values.cronPrompt.trim() : "",
+    values.agentTriggerEnabled,
+    values.agentTriggerEnabled ? values.agentTargetId : "",
   ]);
 }
 
@@ -202,6 +222,7 @@ export function fieldForApiPath(
   if (path === "status") return "status";
   if (path === "tools") return "tools";
   if (path === "trigger.cron.prompt") return "cronPrompt";
+  if (path.startsWith("trigger.agent")) return "agentTargetId";
   if (path.startsWith("trigger.cron")) return "cronExpression";
   if (path.startsWith("trigger")) return "trigger";
   return null;

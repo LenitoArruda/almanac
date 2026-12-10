@@ -1,6 +1,7 @@
 export type AgentTrigger = {
   webhook?: { enabled: true; token: string };
   cron?: { enabled: true; expression: string; prompt?: string };
+  agent?: { enabled: true; agentId: string };
 };
 
 export type AgentStatus = "draft" | "active";
@@ -22,6 +23,7 @@ export type Agent = {
 export type TriggerInput = {
   webhook?: { enabled: true };
   cron?: { enabled: true; expression: string; prompt?: string };
+  agent?: { enabled: true; agentId: string };
 };
 
 export type CreateAgentPayload = {
@@ -76,7 +78,9 @@ export type RunTransition = {
 export type AgentRun = {
   id: string;
   agentId: string;
-  source: "manual" | "webhook" | "cron";
+  source: "manual" | "webhook" | "cron" | "agent";
+  originAgentId: string | null;
+  originAgentName: string | null;
   status: "running" | "succeeded" | "failed";
   input: string;
   output: string | null;

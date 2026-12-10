@@ -1,6 +1,9 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
+import { runCommand, runCommandInputSchema } from './command.tool.js';
+import { openaiInputSchema, runOpenai } from './openai.tool.js';
 import { getTemperature, getTemperatureInputSchema } from './weather.tool.js';
+import { webSearch, webSearchInputSchema } from './web-search.tool.js';
 
 export type ToolSummary = {
   id: string;
@@ -26,6 +29,30 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
       'Returns the current air temperature (°C) for a place, given its latitude and longitude. Data from Open-Meteo.',
     inputSchema: getTemperatureInputSchema,
     execute: getTemperature as ToolDefinition['execute'],
+  },
+  {
+    id: 'run_command',
+    name: 'Run command',
+    description:
+      'Runs an allowlisted program on the API server (no shell) and returns its exit code, stdout and stderr. Use only for programs the operator allowed; anything else is refused. Risky: it executes on the host.',
+    inputSchema: runCommandInputSchema,
+    execute: ((input: never) => runCommand(input)) as ToolDefinition['execute'],
+  },
+  {
+    id: 'web_search',
+    name: 'Web search',
+    description:
+      'Searches Google and returns up to 10 results (title, URL, snippet). Google may block automated requests; in that case the tool reports an error.',
+    inputSchema: webSearchInputSchema,
+    execute: ((input: never) => webSearch(input)) as ToolDefinition['execute'],
+  },
+  {
+    id: 'openai',
+    name: 'OpenAI',
+    description:
+      'Delegates a question or task to an OpenAI model (single call, no file or shell access) and returns its answer. Slower and costlier than answering directly.',
+    inputSchema: openaiInputSchema,
+    execute: ((input: never) => runOpenai(input)) as ToolDefinition['execute'],
   },
 ];
 

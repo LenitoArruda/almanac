@@ -12,6 +12,7 @@ const SOURCE: Record<AgentRun["source"], { label: string; tone: BadgeTone }> = {
   manual: { label: "Manual", tone: "neutral" },
   webhook: { label: "Webhook", tone: "warn" },
   cron: { label: "Schedule", tone: "info" },
+  agent: { label: "Agent", tone: "neutral" },
 };
 
 const STATE: Record<RunState, { label: string; tone: BadgeTone }> = {
@@ -116,7 +117,12 @@ function RunItem({ run }: { run: AgentRun }) {
           <Dot />
           {running ? "Running" : failed ? "Failed" : "Succeeded"}
         </Badge>
-        <Badge tone={source.tone}>{source.label}</Badge>
+        <Badge tone={source.tone}>
+          {source.label}
+          {run.source === "agent" && run.originAgentName
+            ? ` · ${run.originAgentName}`
+            : null}
+        </Badge>
         {state ? (
           <Badge tone={state.tone} title="Loop state">
             State: {state.label}

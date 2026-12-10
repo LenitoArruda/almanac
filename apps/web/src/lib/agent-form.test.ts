@@ -225,3 +225,53 @@ describe("fieldForApiPath", () => {
     expect(fieldForApiPath("other")).toBeNull();
   });
 });
+
+describe("agent trigger (spec 005)", () => {
+  const target = "22222222-2222-4222-8222-222222222222";
+
+  it("requires a target agent only when the trigger is enabled", () => {
+    expect(agentFormSchema.safeParse(base).success).toBe(true);
+    const result = agentFormSchema.safeParse({
+      ...base,
+      agentTriggerEnabled: true,
+    });
+    expect(result.error?.issues[0]?.path).toEqual(["agentTargetId"]);
+    expect(
+      agentFormSchema.safeParse({
+        ...base,
+        agentTriggerEnabled: true,
+        agentTargetId: target,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("builds the trigger payload and detects changes", () => {
+    const withAgent = {
+      ...base,
+      agentTriggerEnabled: true,
+      agentTargetId: target,
+    };
+    expect(buildCreatePayload(withAgent).trigger).toEqual({
+      agent: { enabled: true, agentId: target },
+    });
+    const other = {
+      ...withAgent,
+      agentTargetId: "33333333-3333-4333-8333-333333333333",
+    };
+    expect(buildUpdatePayload(withAgent, other)?.trigger).toEqual({
+      agent: { enabled: true, agentId: other.agentTargetId },
+    });
+    expect(buildUpdatePayload(withAgent, withAgent)).toBeNull();
+  });
+
+  it("prefills from the agent and maps API paths", () => {
+    const agent = makeAgent({
+      trigger: { agent: { enabled: true, agentId: target } },
+    });
+    expect(valuesFromAgent(agent)).toMatchObject({
+      agentTriggerEnabled: true,
+      agentTargetId: target,
+    });
+    expect(fieldForApiPath("trigger.agent.agentId")).toBe("agentTargetId");
+  });
+});

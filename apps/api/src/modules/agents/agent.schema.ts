@@ -27,18 +27,29 @@ export const agentTriggerInputSchema = z
       })
       .strict()
       .optional(),
+    agent: z
+      .object({
+        enabled: z.boolean(),
+        agentId: z.string().trim().min(1),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
-    if (!value.webhook && !value.cron) {
+    if (!value.webhook && !value.cron && !value.agent) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: 'trigger must include webhook or cron configuration',
+        message: 'trigger must include webhook, cron or agent configuration',
         path: [],
       });
     }
 
-    if (value.webhook?.enabled === false && value.cron?.enabled === false) {
+    if (
+      [value.webhook, value.cron, value.agent].every(
+        (block) => block === undefined || block.enabled === false,
+      )
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: 'at least one trigger must be enabled',

@@ -100,7 +100,11 @@ function buildTrigger(
     };
   }
 
-  if (!trigger.webhook && !trigger.cron) {
+  if (input.agent?.enabled) {
+    trigger.agent = { enabled: true, agentId: input.agent.agentId.trim() };
+  }
+
+  if (!trigger.webhook && !trigger.cron && !trigger.agent) {
     return { trigger: null, webhookToken: null };
   }
 
@@ -130,10 +134,12 @@ export class AgentsService {
     const data: CreateAgentInput = parsed.data;
     const name = normalizeName(data.name);
     const { trigger, webhookToken } = buildTrigger(data.trigger, null);
+    const id = randomUUID();
+    await this.assertChainTarget(id, trigger);
 
     try {
       const record = await this.agentsRepository.create({
-        id: randomUUID(),
+        id,
         name,
         description: data.description?.trim() || null,
         instructions: data.instructions.trim(),
@@ -194,6 +200,10 @@ export class AgentsService {
       data.trigger,
       existing.trigger,
     );
+
+    if (data.trigger !== undefined) {
+      await this.assertChainTarget(id, trigger);
+    }
 
     try {
       const updated = await this.agentsRepository.update(id, {
@@ -263,6 +273,44 @@ export class AgentsService {
 
   async findByWebhookToken(token: string): Promise<AgentRecord | null> {
     return this.agentsRepository.findByWebhookToken(token);
+  }
+
+  /** Validates the Agent trigger target: exists, active, not self, no cycle (spec 005). */
+  private async assertChainTarget(
+    selfId: string,
+    trigger: AgentTrigger | null,
+  ): Promise<void> {
+    const config = trigger?.agent;
+    if (!config?.enabled) return;
+    const fail = (message: string): never => {
+      throw new BadRequestException({
+        message: 'Invalid agent payload',
+        errors: [{ path: 'trigger.agent.agentId', message }],
+      });
+    };
+
+    if (config.agentId === selfId) fail('An agent cannot trigger itself');
+    const target = this.isUuid(config.agentId)
+      ? await this.agentsRepository.findById(config.agentId)
+      : null;
+    if (!target) return fail('Target agent not found');
+    if (target.status !== 'active') fail('Target agent must be active');
+
+    const visited = new Set<string>([target.id]);
+    let current: AgentRecord | null = target;
+    while (current?.trigger?.agent?.enabled) {
+      const nextId: string = current.trigger.agent.agentId;
+      if (nextId === selfId) fail('This trigger would create a cycle');
+      if (visited.has(nextId)) break;
+      visited.add(nextId);
+      current = await this.agentsRepository.findById(nextId);
+    }
+  }
+
+  private isUuid(id: string): boolean {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      id,
+    );
   }
 
   private async getRecordOrThrow(id: string): Promise<AgentRecord> {

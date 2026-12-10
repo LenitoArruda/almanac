@@ -15,13 +15,14 @@ import {
 } from "@/components/layout/states";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/field";
-import { useAgent } from "@/hooks/agents";
+import { useAgent, useAgents } from "@/hooks/agents";
 import { ApiError } from "@/lib/api/client";
 import { formatDateTime, isUuid } from "@/lib/format";
 
 export function AgentDetailPage() {
   const { id } = useParams();
   const { data: agent, isPending, error, refetch } = useAgent(id);
+  const { data: agents } = useAgents();
 
   if (!id || !isUuid(id)) return <NotFoundState />;
   if (error instanceof ApiError && error.status === 404)
@@ -41,6 +42,8 @@ export function AgentDetailPage() {
 
   const webhook = agent.trigger?.webhook;
   const cron = agent.trigger?.cron;
+  const chained = agent.trigger?.agent;
+  const chainedTarget = agents?.find((item) => item.id === chained?.agentId);
 
   return (
     <article className="space-y-8">
@@ -151,6 +154,33 @@ export function AgentDetailPage() {
                 </>
               ) : (
                 <Hint>Schedule is disabled.</Hint>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="text-base font-sans font-semibold">Agent</h3>
+              {chained ? (
+                <>
+                  <p className="text-sm">
+                    Runs{" "}
+                    {chainedTarget ? (
+                      <Link
+                        to={`/agents/${chained.agentId}`}
+                        className="font-semibold underline"
+                      >
+                        {chainedTarget.name}
+                      </Link>
+                    ) : (
+                      <code className="font-mono">{chained.agentId}</code>
+                    )}{" "}
+                    after each successful run.
+                  </p>
+                  <Hint>
+                    The run output is passed as the next agent's input.
+                  </Hint>
+                </>
+              ) : (
+                <Hint>Agent trigger is disabled.</Hint>
               )}
             </div>
           </section>

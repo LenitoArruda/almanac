@@ -45,6 +45,7 @@ describe('AgentRuntimeService run history', () => {
     progress: ReturnType<typeof vi.fn>;
     finish: ReturnType<typeof vi.fn>;
   };
+  let agentsRepository: { findById: ReturnType<typeof vi.fn> };
   let service: InstanceType<typeof AgentRuntimeService>;
 
   beforeEach(() => {
@@ -54,7 +55,11 @@ describe('AgentRuntimeService run history', () => {
       progress: vi.fn().mockResolvedValue(undefined),
       finish: vi.fn().mockResolvedValue(undefined),
     };
-    service = new AgentRuntimeService(repository as never);
+    agentsRepository = { findById: vi.fn() };
+    service = new AgentRuntimeService(
+      repository as never,
+      agentsRepository as never,
+    );
   });
 
   it('records a successful manual run with temperature applied', async () => {
@@ -70,6 +75,7 @@ describe('AgentRuntimeService run history', () => {
       agentId: agent.id,
       source: 'manual',
       input: 'give sql',
+      originAgentId: null,
     });
     expect(repository.finish).toHaveBeenCalledWith(
       'run-1',
@@ -226,5 +232,118 @@ describe('parseDecision', () => {
     expect(parseDecision('sure!', []).kind).toBe('invalid');
     expect(parseDecision('{bad json}', []).kind).toBe('invalid');
     expect(parseDecision('{"action":"dance"}', []).kind).toBe('invalid');
+  });
+});
+
+describe('Agent trigger (spec 005)', () => {
+  let repository: {
+    start: ReturnType<typeof vi.fn>;
+    progress: ReturnType<typeof vi.fn>;
+    finish: ReturnType<typeof vi.fn>;
+  };
+  let agentsRepository: { findById: ReturnType<typeof vi.fn> };
+  let service: InstanceType<typeof AgentRuntimeService>;
+
+  beforeEach(() => {
+    generate.mockReset();
+    repository = {
+      start: vi.fn().mockResolvedValue('run-1'),
+      progress: vi.fn().mockResolvedValue(undefined),
+      finish: vi.fn().mockResolvedValue(undefined),
+    };
+    agentsRepository = { findById: vi.fn() };
+    service = new AgentRuntimeService(
+      repository as never,
+      agentsRepository as never,
+    );
+  });
+  const targetId = '22222222-2222-4222-8222-222222222222';
+  const chained: AgentRecord = {
+    ...agent,
+    trigger: { agent: { enabled: true, agentId: targetId } },
+  };
+  const target: AgentRecord = {
+    ...agent,
+    id: targetId,
+    name: 'B',
+    trigger: null,
+  };
+
+  it('runs the target with the output as input after a successful run (CA3)', async () => {
+    generate.mockResolvedValue(final('from A'));
+    agentsRepository.findById.mockResolvedValue(target);
+
+    await expect(service.run(chained, 'go')).resolves.toBe('from A');
+    await vi.waitFor(() => expect(repository.start).toHaveBeenCalledTimes(2));
+
+    expect(repository.start).toHaveBeenNthCalledWith(2, {
+      agentId: targetId,
+      source: 'agent',
+      input: 'from A',
+      originAgentId: agent.id,
+    });
+  });
+
+  it('does not trigger when the origin run fails (CA4)', async () => {
+    generate.mockRejectedValue(new Error('boom'));
+    await expect(service.run(chained, 'go')).rejects.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(agentsRepository.findById).not.toHaveBeenCalled();
+    expect(repository.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the origin run succeeded when the target fails (CA5)', async () => {
+    generate
+      .mockResolvedValueOnce(final('from A'))
+      .mockRejectedValueOnce(new Error('target down'));
+    agentsRepository.findById.mockResolvedValue(target);
+
+    await expect(service.run(chained, 'go')).resolves.toBe('from A');
+    await vi.waitFor(() => expect(repository.finish).toHaveBeenCalledTimes(2));
+
+    const statuses = repository.finish.mock.calls.map(
+      (call) => (call[1] as { status: string }).status,
+    );
+    expect(statuses).toEqual(['succeeded', 'failed']);
+  });
+
+  it('skips a missing or draft target without creating a run (CA6)', async () => {
+    generate.mockResolvedValue(final('from A'));
+    for (const found of [null, { ...target, status: 'draft' }]) {
+      repository.start.mockClear();
+      agentsRepository.findById.mockResolvedValue(found);
+      await service.run(chained, 'go');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(repository.start).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('follows A -> B -> C and stops at the depth limit (CA7)', async () => {
+    vi.stubEnv('AGENT_CHAIN_MAX_DEPTH', '2');
+    const idB = targetId;
+    const idC = '33333333-3333-4333-8333-333333333333';
+    const idD = '44444444-4444-4444-8444-444444444444';
+    const mk = (id: string, next?: string): AgentRecord => ({
+      ...agent,
+      id,
+      trigger: next ? { agent: { enabled: true, agentId: next } } : null,
+    });
+    const byId: Record<string, AgentRecord> = {
+      [idB]: mk(idB, idC),
+      [idC]: mk(idC, idD),
+      [idD]: mk(idD),
+    };
+    generate.mockResolvedValue(final('x'));
+    agentsRepository.findById.mockImplementation((id: string) =>
+      Promise.resolve(byId[id] ?? null),
+    );
+
+    await service.run(mk(agent.id, idB), 'go');
+    await vi.waitFor(() => expect(repository.start).toHaveBeenCalledTimes(3));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    // A (depth 0), B (1), C (2); D would be depth 3 > limit 2.
+    expect(repository.start).toHaveBeenCalledTimes(3);
+    vi.unstubAllEnvs();
   });
 });

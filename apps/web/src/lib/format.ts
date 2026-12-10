@@ -23,18 +23,20 @@ export function formatDuration(ms: number): string {
   return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
 }
 
-export type TriggerKind = "webhook" | "cron";
+export type TriggerKind = "webhook" | "cron" | "agent";
 
 export function triggerKinds(agent: Pick<Agent, "trigger">): TriggerKind[] {
   const kinds: TriggerKind[] = [];
   if (agent.trigger?.webhook?.enabled) kinds.push("webhook");
   if (agent.trigger?.cron?.enabled) kinds.push("cron");
+  if (agent.trigger?.agent?.enabled) kinds.push("agent");
   return kinds;
 }
 
 export const TRIGGER_LABEL: Record<TriggerKind, string> = {
   webhook: "Webhook",
   cron: "Schedule",
+  agent: "Agent",
 };
 
 export function webhookUrl(token: string): string {

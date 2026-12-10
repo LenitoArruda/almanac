@@ -22,6 +22,8 @@ Estado atual:
 - ✅ CORS na API restrito à origem `WEB_ORIGIN`
 - ✅ Modelo/temperatura/status por agente, execução manual síncrona (`POST /agents/:id/run`) e histórico de runs persistido (`GET /agents/:id/runs`, spec 003)
 - ✅ Tools de agentes: registro central (`GET /tools`), habilitação por agente e tool `get_temperature` via Open-Meteo (spec 004)
+- ✅ Tools `run_command` (allowlist, sem shell), `web_search` (fetch em google.com; hoje bloqueado pelo Google) e `openai` (specs 006–008, verificação real pendente)
+- ✅ Trigger `agent`: ao fim de um run bem-sucedido, executa outro agente ativo; limite de profundidade `AGENT_CHAIN_MAX_DEPTH` (spec 005)
 - ✅ Loop do agente controlado pela plataforma (Perceber → Raciocinar → Agir → Observar → Iterar) com estado, objetivo e transições registradas no histórico de runs (spec 009); a Mastra é usada só como cliente do modelo
 - ⏳ Verificação de agente e streaming
 
@@ -55,7 +57,8 @@ apps/api/
 │   ├── 002_add_agent_model_settings.sql
 │   ├── 003_create_agent_runs.sql
 │   ├── 004_add_agent_tools.sql
-│   └── 005_add_agent_run_loop.sql
+│   ├── 005_add_agent_run_loop.sql
+│   └── 006_add_agent_run_origin.sql
 ├── scripts/
 │   └── migrate.mjs
 ├── src/

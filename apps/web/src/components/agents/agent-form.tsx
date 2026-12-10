@@ -13,7 +13,7 @@ import {
   Label,
   Textarea,
 } from "@/components/ui/field";
-import { useCreateAgent, useUpdateAgent } from "@/hooks/agents";
+import { useAgents, useCreateAgent, useUpdateAgent } from "@/hooks/agents";
 import {
   agentFormSchema,
   buildCreatePayload,
@@ -51,10 +51,15 @@ export function AgentForm({ agent }: Props) {
     defaultValues: initial,
   });
 
-  const [webhookEnabled, cronEnabled, tools] = useWatch({
+  const [webhookEnabled, cronEnabled, tools, agentTriggerEnabled] = useWatch({
     control,
-    name: ["webhookEnabled", "cronEnabled", "tools"],
+    name: ["webhookEnabled", "cronEnabled", "tools", "agentTriggerEnabled"],
   });
+  const { data: allAgents, isPending: agentsPending } = useAgents();
+  // Only active agents can be chained, and never the agent being edited.
+  const targetOptions = (allAgents ?? []).filter(
+    (candidate) => candidate.status === "active" && candidate.id !== agent?.id,
+  );
 
   useEffect(() => {
     if (savedId) void navigate(`/agents/${savedId}`);
@@ -314,6 +319,53 @@ export function AgentForm({ agent }: Props) {
                     {errors.cronPrompt?.message}
                   </FieldError>
                 </div>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="space-y-2">
+            <div className="space-y-1">
+              <label className="flex items-center gap-2 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-accent"
+                  {...register("agentTriggerEnabled")}
+                />
+                Agent
+              </label>
+              <Hint>
+                When a run of this agent succeeds, another agent starts with its
+                output as input.
+              </Hint>
+            </div>
+            {agentTriggerEnabled ? (
+              <div className="space-y-1.5 pl-6">
+                <Label htmlFor="agentTargetId">Agent to run next</Label>
+                <select
+                  id="agentTargetId"
+                  className="block min-h-9 w-full rounded-md border border-line bg-surface px-3 text-sm"
+                  disabled={agentsPending}
+                  aria-invalid={errors.agentTargetId ? true : undefined}
+                  aria-describedby={
+                    errors.agentTargetId ? "agent-target-error" : undefined
+                  }
+                  {...register("agentTargetId")}
+                >
+                  <option value="">
+                    {agentsPending ? "Loading agents…" : "Select an agent"}
+                  </option>
+                  {targetOptions.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.name}
+                    </option>
+                  ))}
+                </select>
+                {!agentsPending && targetOptions.length === 0 ? (
+                  <Hint>No active agents available.</Hint>
+                ) : null}
+                <FieldError id="agent-target-error">
+                  {errors.agentTargetId?.message}
+                </FieldError>
               </div>
             ) : null}
           </div>

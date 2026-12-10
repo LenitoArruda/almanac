@@ -4,7 +4,7 @@ import type { Pool } from 'pg';
 import { PG_POOL } from '../database/database.constants.js';
 import type { RunState, RunTransition } from './agent-loop.js';
 
-export type AgentRunSource = 'manual' | 'webhook' | 'cron';
+export type AgentRunSource = 'manual' | 'webhook' | 'cron' | 'agent';
 export type AgentRunStatus = 'running' | 'succeeded' | 'failed';
 
 export type AgentRunResponse = {
@@ -16,6 +16,8 @@ export type AgentRunResponse = {
   output: string | null;
   error: string | null;
   durationMs: number;
+  originAgentId: string | null;
+  originAgentName: string | null;
   createdAt: string;
   objective: string | null;
   state: RunState | null;
@@ -32,6 +34,8 @@ type RunRow = {
   output: string | null;
   error: string | null;
   duration_ms: number;
+  origin_agent_id: string | null;
+  origin_agent_name: string | null;
   created_at: Date;
   objective: string | null;
   state: RunState | null;
@@ -43,6 +47,7 @@ export type NewAgentRun = {
   agentId: string;
   source: AgentRunSource;
   input: string;
+  originAgentId?: string | null;
 };
 
 export type AgentRunProgress = {
@@ -67,10 +72,10 @@ export class AgentRunsRepository {
     const id = randomUUID();
     await this.pool.query(
       `
-        INSERT INTO agent_runs (id, agent_id, source, status, input, objective, duration_ms)
-        VALUES ($1, $2, $3, 'running', $4, $4, 0)
+        INSERT INTO agent_runs (id, agent_id, source, status, input, objective, duration_ms, origin_agent_id)
+        VALUES ($1, $2, $3, 'running', $4, $4, 0, $5)
       `,
-      [id, run.agentId, run.source, run.input],
+      [id, run.agentId, run.source, run.input, run.originAgentId ?? null],
     );
     return id;
   }
@@ -115,11 +120,13 @@ export class AgentRunsRepository {
   async findByAgent(agentId: string, limit = 50): Promise<AgentRunResponse[]> {
     const result = await this.pool.query<RunRow>(
       `
-        SELECT id, agent_id, source, status, input, output, error, duration_ms, created_at,
-               objective, state, iterations, transitions
-        FROM agent_runs
-        WHERE agent_id = $1
-        ORDER BY created_at DESC
+        SELECT r.id, r.agent_id, r.source, r.status, r.input, r.output, r.error, r.duration_ms,
+               r.created_at, r.objective, r.state, r.iterations, r.transitions,
+               r.origin_agent_id, o.name AS origin_agent_name
+        FROM agent_runs r
+        LEFT JOIN agents o ON o.id = r.origin_agent_id
+        WHERE r.agent_id = $1
+        ORDER BY r.created_at DESC
         LIMIT $2
       `,
       [agentId, limit],
@@ -134,6 +141,8 @@ export class AgentRunsRepository {
       output: row.output,
       error: row.error,
       durationMs: row.duration_ms,
+      originAgentId: row.origin_agent_id,
+      originAgentName: row.origin_agent_name,
       createdAt: row.created_at.toISOString(),
       objective: row.objective,
       state: row.state,

@@ -8,7 +8,12 @@ import {
 describe('tools registry', () => {
   it('lists every tool with its parameters', () => {
     const tools = listTools();
-    expect(tools.map((t) => t.id)).toEqual(['get_temperature']);
+    expect(tools.map((t) => t.id)).toEqual([
+      'get_temperature',
+      'run_command',
+      'web_search',
+      'openai',
+    ]);
     expect(tools[0]?.parameters.map((p) => [p.name, p.type])).toEqual([
       ['latitude', 'number'],
       ['longitude', 'number'],

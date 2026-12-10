@@ -113,6 +113,52 @@ describe("create agent", () => {
     ]);
   });
 
+  it("lists only other active agents in the Agent trigger dropdown and sends the choice", async () => {
+    const created = makeAgent({ name: "Chain" });
+    const active = makeAgent({ name: "Active B", status: "active" });
+    const draft = makeAgent({ name: "Draft C", status: "draft" });
+    const bodies: unknown[] = [];
+    server.use(
+      http.get(`${API}/agents`, () => HttpResponse.json([active, draft])),
+      http.get(`${API}/agents/${created.id}`, () => HttpResponse.json(created)),
+      http.post(`${API}/agents`, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(created, { status: 201 });
+      }),
+    );
+    const { user } = renderApp("/agents/new");
+    await user.type(screen.getByLabelText("Name"), "Chain");
+    await user.type(screen.getByLabelText("System prompt"), "Go");
+    await user.click(screen.getByLabelText("Agent"));
+    const select = await screen.findByLabelText("Agent to run next");
+    await screen.findByRole("option", { name: "Active B" });
+    expect(screen.queryByRole("option", { name: "Draft C" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Create agent" }));
+    expect(
+      await screen.findByText(
+        "Select the agent to run when this one finishes.",
+      ),
+    ).toBeInTheDocument();
+    expect(bodies).toHaveLength(0);
+
+    await user.selectOptions(select, active.id);
+    await user.click(screen.getByRole("button", { name: "Create agent" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({
+      trigger: { agent: { enabled: true, agentId: active.id } },
+    });
+  });
+
+  it("shows an empty message when there are no active agents", async () => {
+    server.use(http.get(`${API}/agents`, () => HttpResponse.json([])));
+    const { user } = renderApp("/agents/new");
+    await user.click(screen.getByLabelText("Agent"));
+    expect(
+      await screen.findByText("No active agents available."),
+    ).toBeInTheDocument();
+  });
+
   it("rejects a cron expression with the wrong number of fields locally", async () => {
     server.use(http.get(`${API}/agents`, () => HttpResponse.json([])));
     const { user } = renderApp("/agents/new");

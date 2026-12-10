@@ -16,6 +16,8 @@ function makeRun(overrides: Partial<AgentRun> = {}): AgentRun {
     output: "SELECT * FROM users;",
     error: null,
     durationMs: 1250,
+    originAgentId: null,
+    originAgentName: null,
     createdAt: "2026-12-09T10:00:00.000Z",
     objective: null,
     state: null,
@@ -40,6 +42,19 @@ function serve(
 }
 
 describe("run history", () => {
+  it("shows the originating agent for chained runs", async () => {
+    const agent = serve([
+      makeRun({
+        id: "9",
+        source: "agent",
+        originAgentId: "33333333-3333-4333-8333-333333333333",
+        originAgentName: "Researcher",
+      }),
+    ]);
+    renderApp(`/agents/${agent.id}`);
+    expect(await screen.findByText(/Agent · Researcher/)).toBeInTheDocument();
+  });
+
   it("shows an empty state", async () => {
     const agent = serve([]);
     renderApp(`/agents/${agent.id}`);

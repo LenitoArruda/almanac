@@ -7,6 +7,7 @@ import {
   executeTool,
   validateToolCall,
 } from '../tools/tools.registry.js';
+import { AgentsRepository } from './agents.repository.js';
 import {
   AgentRunsRepository,
   type AgentRunSource,
@@ -28,6 +29,10 @@ const MAX_STORED_ERROR = 500;
 const MAX_STORED_VALUE = 2000;
 const DEFAULT_MAX_ITERATIONS = 10;
 const DEFAULT_MAX_DURATION_MS = 120_000;
+const DEFAULT_CHAIN_MAX_DEPTH = 5;
+
+/** Set when a run was started by another agent's trigger (spec 005). */
+export type RunOrigin = { agentId: string; depth: number };
 
 /** Masks provider secrets in any text stored or logged. */
 export function maskSecrets(raw: string): string {
@@ -141,7 +146,17 @@ export class AgentRunFailedError extends Error {}
 export class AgentRuntimeService {
   private readonly logger = new Logger(AgentRuntimeService.name);
 
-  constructor(private readonly runsRepository: AgentRunsRepository) {}
+  constructor(
+    private readonly runsRepository: AgentRunsRepository,
+    private readonly agentsRepository: AgentsRepository,
+  ) {}
+
+  private get chainMaxDepth(): number {
+    return positiveInt(
+      process.env.AGENT_CHAIN_MAX_DEPTH,
+      DEFAULT_CHAIN_MAX_DEPTH,
+    );
+  }
 
   private get maxIterations(): number {
     return positiveInt(
@@ -172,9 +187,10 @@ export class AgentRuntimeService {
     agent: AgentRecord,
     source: AgentRunSource,
     prompt: string,
+    origin?: RunOrigin,
   ): Promise<string> {
     const startedAt = Date.now();
-    const runId = await this.startRecord(agent, source, prompt);
+    const runId = await this.startRecord(agent, source, prompt, origin);
     const model = this.buildAgent(agent);
 
     const outcome = await runAgentLoop({
@@ -199,7 +215,44 @@ export class AgentRuntimeService {
     });
 
     await this.recordFinish(runId, agent, outcome, Date.now() - startedAt);
-    return this.settle(agent, source, outcome);
+    const output = this.settle(agent, source, outcome);
+    // Chained after a successful run; never delays or affects this run (spec 005).
+    if (agent.trigger?.agent?.enabled) {
+      void this.triggerNextAgent(agent, output, origin?.depth ?? 0);
+    }
+    return output;
+  }
+
+  /** Runs the configured target agent with this run's output as its input. */
+  async triggerNextAgent(
+    agent: AgentRecord,
+    output: string,
+    depth: number,
+  ): Promise<void> {
+    const targetId = agent.trigger?.agent?.agentId;
+    if (!targetId) return;
+    const label = `Agent trigger ${agent.id} -> ${targetId}`;
+    if (depth + 1 > this.chainMaxDepth) {
+      this.logger.warn(
+        `${label} skipped: chain depth limit (${this.chainMaxDepth}) reached`,
+      );
+      return;
+    }
+    try {
+      const target = await this.agentsRepository.findById(targetId);
+      if (!target || target.status !== 'active') {
+        this.logger.warn(`${label} skipped: target missing or not active`);
+        return;
+      }
+      await this.execute(target, 'agent', output, {
+        agentId: agent.id,
+        depth: depth + 1,
+      });
+    } catch (error) {
+      // The failed run is already in the target's history.
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`${label} failed: ${message}`);
+    }
   }
 
   private settle(
@@ -232,12 +285,14 @@ export class AgentRuntimeService {
     agent: AgentRecord,
     source: AgentRunSource,
     input: string,
+    origin?: RunOrigin,
   ): Promise<string | null> {
     try {
       return await this.runsRepository.start({
         agentId: agent.id,
         source,
         input,
+        originAgentId: origin?.agentId ?? null,
       });
     } catch (error) {
       this.warnRecord(agent, error);

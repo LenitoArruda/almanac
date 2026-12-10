@@ -9,9 +9,15 @@ export type CronTriggerConfig = {
   prompt?: string;
 };
 
+export type AgentChainTriggerConfig = {
+  enabled: boolean;
+  agentId: string;
+};
+
 export type AgentTrigger = {
   webhook?: WebhookTriggerConfig;
   cron?: CronTriggerConfig;
+  agent?: AgentChainTriggerConfig;
 };
 
 export type AgentStatus = 'draft' | 'active';
@@ -65,6 +71,10 @@ export type AgentTriggerInput = {
     enabled: boolean;
     expression: string;
     prompt?: string;
+  };
+  agent?: {
+    enabled: boolean;
+    agentId: string;
   };
 };
 

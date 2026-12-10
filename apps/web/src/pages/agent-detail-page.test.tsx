@@ -26,6 +26,27 @@ function serve(a = agent) {
 }
 
 describe("agent detail", () => {
+  it("shows the Agent trigger target by name and links to it", async () => {
+    const next = makeAgent({ name: "Next agent", status: "active" });
+    const chained = makeAgent({
+      name: "Chained",
+      trigger: { agent: { enabled: true, agentId: next.id } },
+    });
+    server.use(
+      http.get(`${API}/agents`, () => HttpResponse.json([chained, next])),
+      http.get(`${API}/agents/${chained.id}`, () => HttpResponse.json(chained)),
+      http.get(`${API}/agents/${chained.id}/runs`, () => HttpResponse.json([])),
+    );
+    renderApp(`/agents/${chained.id}`);
+    const sentence = (
+      await screen.findByText(/after each successful run/)
+    ).closest("p") as HTMLElement;
+    const link = await within(sentence).findByRole("link", {
+      name: "Next agent",
+    });
+    expect(link).toHaveAttribute("href", `/agents/${next.id}`);
+  });
+
   it("shows every persisted field and the cron with a UTC note", async () => {
     serve();
     renderApp(`/agents/${agent.id}`);

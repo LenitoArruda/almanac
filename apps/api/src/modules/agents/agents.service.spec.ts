@@ -356,3 +356,114 @@ describe('AgentsService cron prompt', () => {
     );
   });
 });
+
+describe('Agent trigger (spec 005)', () => {
+  let repository: {
+    create: ReturnType<typeof vi.fn>;
+    findById: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
+  };
+  let service: AgentsService;
+
+  beforeEach(() => {
+    repository = { create: vi.fn(), findById: vi.fn(), update: vi.fn() };
+    service = new AgentsService(
+      repository as never,
+      { syncAgentTriggers: vi.fn(), removeAgentTriggers: vi.fn() } as never,
+      { run: vi.fn() } as never,
+    );
+  });
+  const idA = '11111111-1111-4111-8111-111111111111';
+  const idB = '22222222-2222-4222-8222-222222222222';
+  const idC = '33333333-3333-4333-8333-333333333333';
+  const payload = (agentId: string) => ({
+    name: 'X',
+    instructions: 'i',
+    trigger: { agent: { enabled: true, agentId } },
+  });
+  const errorPath = async (promise: Promise<unknown>) => {
+    const error = (await promise.catch(
+      (e: unknown) => e,
+    )) as BadRequestException;
+    expect(error).toBeInstanceOf(BadRequestException);
+    return JSON.stringify(error.getResponse());
+  };
+
+  it('creates an agent whose trigger targets an active agent (CA1)', async () => {
+    repository.findById.mockResolvedValue(
+      makeRecord({ id: idB, status: 'active' }),
+    );
+    repository.create.mockImplementation((input: { trigger: unknown }) =>
+      Promise.resolve(
+        makeRecord({ trigger: input.trigger as AgentRecord['trigger'] }),
+      ),
+    );
+
+    const created = await service.create(payload(idB));
+
+    expect(created.trigger?.agent).toEqual({ enabled: true, agentId: idB });
+  });
+
+  it('rejects missing, draft and malformed targets (CA2)', async () => {
+    repository.findById.mockResolvedValueOnce(null);
+    expect(await errorPath(service.create(payload(idB)))).toContain(
+      'trigger.agent.agentId',
+    );
+    repository.findById.mockResolvedValueOnce(
+      makeRecord({ id: idB, status: 'draft' }),
+    );
+    expect(await errorPath(service.create(payload(idB)))).toContain(
+      'must be active',
+    );
+    expect(await errorPath(service.create(payload('nope')))).toContain(
+      'not found',
+    );
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects an agent targeting itself and cycles (CA2, CA8)', async () => {
+    repository.findById.mockImplementation((id: string) => {
+      if (id === idA)
+        return Promise.resolve(makeRecord({ id: idA, status: 'active' }));
+      if (id === idB)
+        return Promise.resolve(
+          makeRecord({
+            id: idB,
+            status: 'active',
+            trigger: { agent: { enabled: true, agentId: idC } },
+          }),
+        );
+      return Promise.resolve(
+        makeRecord({
+          id: idC,
+          status: 'active',
+          trigger: { agent: { enabled: true, agentId: idA } },
+        }),
+      );
+    });
+    expect(
+      await errorPath(service.update(idA, { trigger: payload(idA).trigger })),
+    ).toContain('cannot trigger itself');
+    // A -> B -> C -> A
+    expect(
+      await errorPath(service.update(idA, { trigger: payload(idB).trigger })),
+    ).toContain('cycle');
+    expect(repository.update).not.toHaveBeenCalled();
+  });
+
+  it('keeps the trigger when the update does not send one (CA12)', async () => {
+    const existing = makeRecord({
+      trigger: { agent: { enabled: true, agentId: idB } },
+    });
+    repository.findById.mockResolvedValue(existing);
+    repository.update.mockResolvedValue(existing);
+
+    await service.update(idA, { name: 'Renamed' });
+
+    expect(repository.findById).toHaveBeenCalledTimes(1);
+    expect(repository.update).toHaveBeenCalledWith(
+      idA,
+      expect.objectContaining({ trigger: existing.trigger }),
+    );
+  });
+});
