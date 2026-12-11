@@ -149,6 +149,8 @@ export class AgentsService {
         temperature: data.temperature ?? 1,
         status: data.status ?? 'draft',
         tools: normalizeTools(data.tools) ?? [],
+        executionMode: data.executionMode ?? 'single_shot',
+        maxIterations: data.maxIterations ?? 5,
       });
 
       this.agentTriggerService.syncAgentTriggers(record);
@@ -216,6 +218,8 @@ export class AgentsService {
         temperature: data.temperature ?? existing.temperature,
         status: data.status ?? existing.status,
         tools: normalizeTools(data.tools) ?? existing.tools,
+        executionMode: data.executionMode ?? existing.executionMode,
+        maxIterations: data.maxIterations ?? existing.maxIterations,
       });
 
       if (!updated) {

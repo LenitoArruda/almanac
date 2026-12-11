@@ -97,7 +97,7 @@ function Column({
       </p>
       <div
         tabIndex={0}
-        className="max-h-44 overflow-auto text-sm break-words whitespace-pre-wrap focus-visible:rounded-sm"
+        className="max-h-96 overflow-auto rounded-md border border-line bg-paper/40 p-3 text-sm break-words focus-visible:rounded-sm"
       >
         {children}
       </div>
@@ -141,14 +141,16 @@ function RunItem({ run }: { run: AgentRun }) {
         </time>
       </div>
       <div className="grid gap-x-8 gap-y-2 md:grid-cols-2">
-        <Column label="INPUT">{run.input}</Column>
+        <Column label="INPUT">
+          <Markdown>{run.input}</Markdown>
+        </Column>
         {running ? (
           <Column label="OUTPUT">
             <span className="text-muted">In progress…</span>
           </Column>
         ) : failed ? (
           <Column label="ERROR" tone="fail">
-            <span className="text-tag-fail">
+            <span className="text-tag-fail whitespace-pre-wrap">
               {run.error ?? "The run failed."}
             </span>
           </Column>

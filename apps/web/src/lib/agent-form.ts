@@ -2,6 +2,7 @@ import { z } from "zod";
 import type {
   Agent,
   AgentStatus,
+  ExecutionMode,
   CreateAgentPayload,
   TriggerInput,
   UpdateAgentPayload,
@@ -15,6 +16,8 @@ export type AgentFormValues = {
   temperature: string;
   status: AgentStatus;
   tools: string[];
+  executionMode: ExecutionMode;
+  maxIterations: string;
   webhookEnabled: boolean;
   cronEnabled: boolean;
   cronExpression: string;
@@ -33,6 +36,8 @@ export const emptyFormValues: AgentFormValues = {
   temperature: "1",
   status: "draft",
   tools: [],
+  executionMode: "single_shot",
+  maxIterations: "5",
   webhookEnabled: false,
   cronEnabled: false,
   cronExpression: "",
@@ -50,6 +55,8 @@ export function valuesFromAgent(agent: Agent): AgentFormValues {
     temperature: String(agent.temperature),
     status: agent.status,
     tools: agent.tools,
+    executionMode: agent.executionMode,
+    maxIterations: String(agent.maxIterations),
     webhookEnabled: Boolean(agent.trigger?.webhook?.enabled),
     cronEnabled: Boolean(agent.trigger?.cron?.enabled),
     cronExpression: agent.trigger?.cron?.expression ?? "",
@@ -83,6 +90,8 @@ export const agentFormSchema = z
     temperature: z.string(),
     status: z.enum(["draft", "active"]),
     tools: z.array(z.string()),
+    executionMode: z.enum(["single_shot", "loop"]),
+    maxIterations: z.string(),
     webhookEnabled: z.boolean(),
     cronEnabled: z.boolean(),
     cronExpression: z.string(),
@@ -105,6 +114,20 @@ export const agentFormSchema = z
         code: "custom",
         path: ["temperature"],
         message: "Temperature must be a number between 0 and 2.",
+      });
+    }
+    const iterations = Number(value.maxIterations);
+    if (
+      value.executionMode === "loop" &&
+      (value.maxIterations.trim() === "" ||
+        !Number.isInteger(iterations) ||
+        iterations < 1 ||
+        iterations > 10)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["maxIterations"],
+        message: "Max iterations must be a whole number between 1 and 10.",
       });
     }
     if (value.agentTriggerEnabled && !value.agentTargetId) {
@@ -152,6 +175,10 @@ export function buildCreatePayload(
   const description = values.description.trim();
   if (description) payload.description = description;
   if (values.tools.length > 0) payload.tools = values.tools;
+  if (values.executionMode === "loop") {
+    payload.executionMode = "loop";
+    payload.maxIterations = Number(values.maxIterations);
+  }
   const trigger = toTriggerInput(values);
   if (trigger) payload.trigger = trigger;
   return payload;
@@ -201,6 +228,15 @@ export function buildUpdatePayload(
   if ([...initial.tools].sort().join() !== [...current.tools].sort().join()) {
     payload.tools = current.tools;
   }
+  if (current.executionMode !== initial.executionMode) {
+    payload.executionMode = current.executionMode;
+  }
+  if (
+    current.executionMode === "loop" &&
+    Number(current.maxIterations) !== Number(initial.maxIterations)
+  ) {
+    payload.maxIterations = Number(current.maxIterations);
+  }
   if (triggerSignature(initial) !== triggerSignature(current)) {
     payload.trigger = toTriggerInput(current);
   }
@@ -221,6 +257,8 @@ export function fieldForApiPath(
   if (path === "temperature") return "temperature";
   if (path === "status") return "status";
   if (path === "tools") return "tools";
+  if (path === "executionMode") return "executionMode";
+  if (path === "maxIterations") return "maxIterations";
   if (path === "trigger.cron.prompt") return "cronPrompt";
   if (path.startsWith("trigger.agent")) return "agentTargetId";
   if (path.startsWith("trigger.cron")) return "cronExpression";

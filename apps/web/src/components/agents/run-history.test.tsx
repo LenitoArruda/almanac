@@ -42,6 +42,24 @@ function serve(
 }
 
 describe("run history", () => {
+  it("renders input and output as Markdown with bold headings and code boxes", async () => {
+    const agent = serve([
+      makeRun({
+        input: "# Task\nUse `ls` please",
+        output: "## Result\n\n```sql\nSELECT 1;\n```",
+      }),
+    ]);
+    renderApp(`/agents/${agent.id}`);
+    const heading = await screen.findByRole("heading", { name: "Result" });
+    expect(heading.className).toMatch(/font-bold/);
+    const block = document.querySelector("pre code");
+    expect(block?.textContent).toContain("SELECT 1;");
+    expect(
+      await screen.findByRole("heading", { name: "Task" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("ls").tagName).toBe("CODE");
+  });
+
   it("shows the originating agent for chained runs", async () => {
     const agent = serve([
       makeRun({

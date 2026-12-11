@@ -6,6 +6,8 @@ export type AgentTrigger = {
 
 export type AgentStatus = "draft" | "active";
 
+export type ExecutionMode = "single_shot" | "loop";
+
 export type Agent = {
   id: string;
   name: string;
@@ -16,6 +18,8 @@ export type Agent = {
   temperature: number;
   status: AgentStatus;
   tools: string[];
+  executionMode: ExecutionMode;
+  maxIterations: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -35,6 +39,8 @@ export type CreateAgentPayload = {
   temperature?: number;
   status?: AgentStatus;
   tools?: string[];
+  executionMode?: ExecutionMode;
+  maxIterations?: number;
 };
 
 export type UpdateAgentPayload = {
@@ -46,6 +52,8 @@ export type UpdateAgentPayload = {
   temperature?: number;
   status?: AgentStatus;
   tools?: string[];
+  executionMode?: ExecutionMode;
+  maxIterations?: number;
 };
 
 export type ToolSummary = {

@@ -22,6 +22,8 @@ export type AgentTrigger = {
 
 export type AgentStatus = 'draft' | 'active';
 
+export type ExecutionMode = 'single_shot' | 'loop';
+
 export type AgentRecord = {
   id: string;
   name: string;
@@ -32,6 +34,8 @@ export type AgentRecord = {
   temperature: number;
   status: AgentStatus;
   tools: string[];
+  executionMode: ExecutionMode;
+  maxIterations: number;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -46,6 +50,8 @@ export type AgentResponse = {
   temperature: number;
   status: AgentStatus;
   tools: string[];
+  executionMode: ExecutionMode;
+  maxIterations: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -59,6 +65,8 @@ export type CreateAgentInput = {
   temperature?: number;
   status?: AgentStatus;
   tools?: string[];
+  executionMode?: ExecutionMode;
+  maxIterations?: number;
 };
 
 export type UpdateAgentInput = Partial<CreateAgentInput>;
@@ -89,6 +97,8 @@ export function toAgentResponse(record: AgentRecord): AgentResponse {
     temperature: record.temperature,
     status: record.status,
     tools: record.tools,
+    executionMode: record.executionMode,
+    maxIterations: record.maxIterations,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
   };

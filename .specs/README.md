@@ -29,3 +29,4 @@ Uma spec está pronta para implementação quando:
 - [`007-tool-google-search.md`](./007-tool-google-search.md) — Tool `web_search` via fetch em google.com (query param). `in-progress`
 - [`008-tool-openai.md`](./008-tool-openai.md) — Tool `openai` que delega tarefas a um modelo da OpenAI. `in-progress`
 - [`009-agent-loop-and-state.md`](./009-agent-loop-and-state.md) — Loop do agente fora da Mastra (Perceber → Raciocinar → Agir → Observar → Iterar) com estado atual, objetivo e transições registradas. `done`
+- [`010-agent-execution-mode.md`](./010-agent-execution-mode.md) — Modo de execução (single shot ou loop) com máximo de iterações por agente e run history em Markdown. `done`

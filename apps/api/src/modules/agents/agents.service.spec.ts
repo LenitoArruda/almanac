@@ -19,6 +19,8 @@ function makeRecord(overrides: Partial<AgentRecord> = {}): AgentRecord {
     temperature: 1,
     status: 'draft',
     tools: [],
+    executionMode: 'single_shot',
+    maxIterations: 5,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     ...overrides,
@@ -464,6 +466,66 @@ describe('Agent trigger (spec 005)', () => {
     expect(repository.update).toHaveBeenCalledWith(
       idA,
       expect.objectContaining({ trigger: existing.trigger }),
+    );
+  });
+});
+
+describe('Execution mode (spec 010)', () => {
+  const build = () => {
+    const repository = { create: vi.fn(), findById: vi.fn(), update: vi.fn() };
+    const service = new AgentsService(
+      repository as never,
+      { syncAgentTriggers: vi.fn(), removeAgentTriggers: vi.fn() } as never,
+      { run: vi.fn() } as never,
+    );
+    return { repository, service };
+  };
+
+  it('defaults new agents to single shot with 5 iterations (CA1)', async () => {
+    const { repository, service } = build();
+    repository.create.mockResolvedValue(makeRecord());
+    await service.create({ name: 'X', instructions: 'i' });
+    expect(repository.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        executionMode: 'single_shot',
+        maxIterations: 5,
+      }),
+    );
+  });
+
+  it('accepts loop with a custom limit and rejects invalid values (CA1, CA2)', async () => {
+    const { repository, service } = build();
+    repository.create.mockResolvedValue(makeRecord());
+    await service.create({
+      name: 'X',
+      instructions: 'i',
+      executionMode: 'loop',
+      maxIterations: 8,
+    });
+    expect(repository.create).toHaveBeenCalledWith(
+      expect.objectContaining({ executionMode: 'loop', maxIterations: 8 }),
+    );
+    for (const bad of [
+      { maxIterations: 0 },
+      { maxIterations: 11 },
+      { maxIterations: 2.5 },
+      { executionMode: 'turbo' },
+    ]) {
+      await expect(
+        service.create({ name: 'Y', instructions: 'i', ...bad }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    }
+  });
+
+  it('keeps the mode and limit on a partial update (CA2)', async () => {
+    const { repository, service } = build();
+    const existing = makeRecord({ executionMode: 'loop', maxIterations: 7 });
+    repository.findById.mockResolvedValue(existing);
+    repository.update.mockResolvedValue(existing);
+    await service.update(existing.id, { name: 'Renamed' });
+    expect(repository.update).toHaveBeenCalledWith(
+      existing.id,
+      expect.objectContaining({ executionMode: 'loop', maxIterations: 7 }),
     );
   });
 });

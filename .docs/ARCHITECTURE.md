@@ -58,7 +58,8 @@ apps/api/
 │   ├── 003_create_agent_runs.sql
 │   ├── 004_add_agent_tools.sql
 │   ├── 005_add_agent_run_loop.sql
-│   └── 006_add_agent_run_origin.sql
+│   ├── 006_add_agent_run_origin.sql
+│   └── 007_add_agent_execution_mode.sql
 ├── scripts/
 │   └── migrate.mjs
 ├── src/

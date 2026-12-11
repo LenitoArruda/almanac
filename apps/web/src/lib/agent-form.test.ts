@@ -275,3 +275,46 @@ describe("agent trigger (spec 005)", () => {
     expect(fieldForApiPath("trigger.agent.agentId")).toBe("agentTargetId");
   });
 });
+
+describe("execution mode (spec 010)", () => {
+  it("omits the mode for single shot and sends it for loop", () => {
+    expect(buildCreatePayload(base)).not.toHaveProperty("executionMode");
+    expect(
+      buildCreatePayload({
+        ...base,
+        executionMode: "loop",
+        maxIterations: "3",
+      }),
+    ).toMatchObject({ executionMode: "loop", maxIterations: 3 });
+  });
+
+  it("validates max iterations only in loop mode", () => {
+    const check = (
+      maxIterations: string,
+      executionMode: "loop" | "single_shot",
+    ) =>
+      agentFormSchema.safeParse({ ...base, executionMode, maxIterations })
+        .success;
+    expect(check("abc", "single_shot")).toBe(true);
+    for (const bad of ["", "0", "11", "2.5", "x"])
+      expect(check(bad, "loop")).toBe(false);
+    for (const good of ["1", "5", "10"]) expect(check(good, "loop")).toBe(true);
+  });
+
+  it("patches only the mode and limit that changed", () => {
+    const initial = {
+      ...base,
+      executionMode: "loop" as const,
+      maxIterations: "5",
+    };
+    expect(
+      buildUpdatePayload(initial, { ...initial, maxIterations: "8" }),
+    ).toEqual({
+      maxIterations: 8,
+    });
+    expect(
+      buildUpdatePayload(initial, { ...initial, executionMode: "single_shot" }),
+    ).toEqual({ executionMode: "single_shot" });
+    expect(buildUpdatePayload(initial, initial)).toBeNull();
+  });
+});

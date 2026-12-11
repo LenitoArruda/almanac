@@ -51,10 +51,17 @@ export function AgentForm({ agent }: Props) {
     defaultValues: initial,
   });
 
-  const [webhookEnabled, cronEnabled, tools, agentTriggerEnabled] = useWatch({
-    control,
-    name: ["webhookEnabled", "cronEnabled", "tools", "agentTriggerEnabled"],
-  });
+  const [webhookEnabled, cronEnabled, tools, agentTriggerEnabled, mode] =
+    useWatch({
+      control,
+      name: [
+        "webhookEnabled",
+        "cronEnabled",
+        "tools",
+        "agentTriggerEnabled",
+        "executionMode",
+      ],
+    });
   const { data: allAgents, isPending: agentsPending } = useAgents();
   // Only active agents can be chained, and never the agent being edited.
   const targetOptions = (allAgents ?? []).filter(
@@ -239,6 +246,53 @@ export function AgentForm({ agent }: Props) {
           <FieldError id="instructions-error">
             {errors.instructions?.message}
           </FieldError>
+        </div>
+
+        <div className="grid gap-6 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="executionMode">Execution mode</Label>
+            <select
+              id="executionMode"
+              className="block min-h-9 w-full rounded-md border border-line bg-surface px-3 text-sm"
+              {...register("executionMode")}
+            >
+              <option value="single_shot">Single shot</option>
+              <option value="loop">
+                Loop (perceive → reason → act → observe)
+              </option>
+            </select>
+            <Hint>
+              {mode === "loop"
+                ? "Loop mode iterates until the objective is met or max iterations is reached."
+                : "Single shot makes one model call and returns its answer. Tools are only used in Loop mode."}
+            </Hint>
+          </div>
+          {mode === "loop" ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="maxIterations">Max iterations</Label>
+              <Input
+                id="maxIterations"
+                type="number"
+                inputMode="numeric"
+                step="1"
+                min="1"
+                max="10"
+                aria-invalid={errors.maxIterations ? true : undefined}
+                aria-describedby={
+                  errors.maxIterations
+                    ? "max-iterations-error max-iterations-hint"
+                    : "max-iterations-hint"
+                }
+                {...register("maxIterations")}
+              />
+              <Hint id="max-iterations-hint">
+                Between 1 and 10. Default is 5.
+              </Hint>
+              <FieldError id="max-iterations-error">
+                {errors.maxIterations?.message}
+              </FieldError>
+            </div>
+          ) : null}
         </div>
 
         <ToolsField

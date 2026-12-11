@@ -71,11 +71,18 @@ export function AgentDetailPage() {
 
       <dl
         aria-label="Agent settings"
-        className="grid grid-cols-2 divide-line rounded-md border border-line bg-surface text-sm md:grid-cols-4 md:divide-x"
+        className="grid grid-cols-2 divide-line rounded-md border border-line bg-surface text-sm md:grid-cols-5 md:divide-x"
       >
         {[
           ["Model", agent.model, "font-mono text-xs break-all"],
           ["Temperature", String(agent.temperature), "font-mono text-xs"],
+          [
+            "Execution",
+            agent.executionMode === "loop"
+              ? `Loop · max ${agent.maxIterations}`
+              : "Single shot",
+            "",
+          ],
           ["Created", formatDateTime(agent.createdAt), ""],
           ["Updated", formatDateTime(agent.updatedAt), ""],
         ].map(([label, value, extra]) => (
@@ -190,7 +197,8 @@ export function AgentDetailPage() {
               <h2 id="run-heading" className="sr-only">
                 Run agent
               </h2>
-              <AgentRunPanel agent={agent} />
+              {/* Keyed by agent so the prompt and output never leak between agents. */}
+              <AgentRunPanel key={agent.id} agent={agent} />
             </section>
           )}
 

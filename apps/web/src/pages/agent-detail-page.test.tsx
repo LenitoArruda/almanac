@@ -26,6 +26,20 @@ function serve(a = agent) {
 }
 
 describe("agent detail", () => {
+  it("shows the execution mode and the loop limit", async () => {
+    const looper = makeAgent({
+      name: "Looper",
+      executionMode: "loop",
+      maxIterations: 8,
+    });
+    serve(looper);
+    server.use(
+      http.get(`${API}/agents/${looper.id}/runs`, () => HttpResponse.json([])),
+    );
+    renderApp(`/agents/${looper.id}`);
+    expect(await screen.findByText("Loop · max 8")).toBeInTheDocument();
+  });
+
   it("shows the Agent trigger target by name and links to it", async () => {
     const next = makeAgent({ name: "Next agent", status: "active" });
     const chained = makeAgent({

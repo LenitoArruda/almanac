@@ -195,11 +195,22 @@ export class AgentRuntimeService {
 
     const outcome = await runAgentLoop({
       objective: prompt,
-      maxIterations: this.maxIterations,
+      // Single shot is one generation; loop mode honours the agent's own limit.
+      maxIterations:
+        agent.executionMode === 'loop'
+          ? Math.min(agent.maxIterations, this.maxIterations)
+          : 1,
       maxDurationMs: this.maxDurationMs,
       now: Date.now,
       clip: clipStoredValue,
       decide: async ({ objective, history }) => {
+        if (agent.executionMode === 'single_shot') {
+          // One plain generation, no tools: the reply is the final answer.
+          const result = await model.generate(objective, {
+            modelSettings: { temperature: agent.temperature },
+          });
+          return { kind: 'final', answer: result.text };
+        }
         const perception = buildPerception(
           objective,
           history,

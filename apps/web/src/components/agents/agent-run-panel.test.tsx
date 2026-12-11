@@ -66,6 +66,39 @@ describe("run panel", () => {
     expect(screen.getByLabelText("Ask the agent something")).toHaveValue("");
   });
 
+  it("clears the Run output when switching to another agent", async () => {
+    const first = makeAgent({ name: "First", status: "active" });
+    const second = makeAgent({ name: "Second", status: "active" });
+    server.use(
+      http.get(`${API}/agents`, () => HttpResponse.json([first, second])),
+      http.get(`${API}/agents/${first.id}`, () => HttpResponse.json(first)),
+      http.get(`${API}/agents/${second.id}`, () => HttpResponse.json(second)),
+      http.get(`${API}/agents/${first.id}/runs`, () => HttpResponse.json([])),
+      http.get(`${API}/agents/${second.id}/runs`, () => HttpResponse.json([])),
+      http.post(`${API}/agents/${first.id}/run`, () =>
+        HttpResponse.json({ output: "only for first" }),
+      ),
+    );
+    // Visit "Second" first so its detail is cached: switching back is instant
+    // (no loading state), which is when state used to leak between agents.
+    const { user } = renderApp(`/agents/${second.id}`);
+    await screen.findByRole("heading", { level: 1, name: "Second" });
+    await user.click(await screen.findByRole("link", { name: "First" }));
+    await screen.findByRole("heading", { level: 1, name: "First" });
+    await user.type(
+      await screen.findByLabelText("Ask the agent something"),
+      "go",
+    );
+    await user.click(screen.getByRole("button", { name: "Run agent" }));
+    expect(await screen.findByText("only for first")).toBeInTheDocument();
+
+    await user.click(await screen.findByRole("link", { name: "Second" }));
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Second" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("only for first")).not.toBeInTheDocument();
+  });
+
   it("requires a prompt and reports API failures without internals", async () => {
     const agent = serve(makeAgent({ status: "active" }));
     server.use(

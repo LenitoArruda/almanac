@@ -15,6 +15,8 @@ export function makeAgent(overrides: Partial<Agent> = {}): Agent {
     temperature: 1,
     status: "draft",
     tools: [],
+    executionMode: "single_shot",
+    maxIterations: 5,
     createdAt: "2026-12-01T10:00:00.000Z",
     updatedAt: "2026-12-02T11:30:00.000Z",
     ...overrides,

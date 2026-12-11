@@ -63,6 +63,8 @@ const modelSettingsShape = {
   temperature: z.number().min(0).max(2).optional(),
   status: z.enum(['draft', 'active']).optional(),
   tools: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
+  executionMode: z.enum(['single_shot', 'loop']).optional(),
+  maxIterations: z.number().int().min(1).max(10).optional(),
 };
 
 export const createAgentSchema = z

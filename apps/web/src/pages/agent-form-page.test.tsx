@@ -159,6 +159,49 @@ describe("create agent", () => {
     ).toBeInTheDocument();
   });
 
+  it("creates a loop agent with max iterations and validates the range", async () => {
+    const created = makeAgent({ name: "Looper" });
+    const bodies: unknown[] = [];
+    server.use(
+      http.get(`${API}/agents`, () => HttpResponse.json([])),
+      http.get(`${API}/agents/${created.id}`, () => HttpResponse.json(created)),
+      http.post(`${API}/agents`, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(created, { status: 201 });
+      }),
+    );
+    const { user } = renderApp("/agents/new");
+    await user.type(screen.getByLabelText("Name"), "Looper");
+    await user.type(screen.getByLabelText("System prompt"), "Go");
+    // Single shot is the default and hides the iteration limit.
+    expect(screen.getByLabelText("Execution mode")).toHaveValue("single_shot");
+    expect(screen.queryByLabelText("Max iterations")).toBeNull();
+
+    await user.selectOptions(screen.getByLabelText("Execution mode"), "loop");
+    const iterations = screen.getByLabelText("Max iterations");
+    expect(iterations).toHaveValue(5);
+    expect(
+      screen.getByText("Between 1 and 10. Default is 5."),
+    ).toBeInTheDocument();
+
+    await user.clear(iterations);
+    await user.type(iterations, "11");
+    await user.click(screen.getByRole("button", { name: "Create agent" }));
+    expect(
+      await screen.findByText(/between 1 and 10/i, { selector: "[id$=error]" }),
+    ).toBeInTheDocument();
+    expect(bodies).toHaveLength(0);
+
+    await user.clear(iterations);
+    await user.type(iterations, "7");
+    await user.click(screen.getByRole("button", { name: "Create agent" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({
+      executionMode: "loop",
+      maxIterations: 7,
+    });
+  });
+
   it("rejects a cron expression with the wrong number of fields locally", async () => {
     server.use(http.get(`${API}/agents`, () => HttpResponse.json([])));
     const { user } = renderApp("/agents/new");

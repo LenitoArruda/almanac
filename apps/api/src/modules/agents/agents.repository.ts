@@ -1,7 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Pool } from 'pg';
 import { PG_POOL } from '../database/database.constants.js';
-import type { AgentRecord, AgentStatus, AgentTrigger } from './agent.types.js';
+import type {
+  AgentRecord,
+  AgentStatus,
+  AgentTrigger,
+  ExecutionMode,
+} from './agent.types.js';
 
 type AgentRow = {
   id: string;
@@ -14,6 +19,8 @@ type AgentRow = {
   temperature: number;
   status: AgentStatus;
   tools: string[];
+  execution_mode: ExecutionMode;
+  max_iterations: number;
   created_at: Date;
   updated_at: Date;
 };
@@ -29,6 +36,8 @@ function mapRow(row: AgentRow): AgentRecord {
     temperature: row.temperature,
     status: row.status,
     tools: row.tools,
+    executionMode: row.execution_mode,
+    maxIterations: row.max_iterations,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -49,12 +58,14 @@ export class AgentsRepository {
     temperature: number;
     status: AgentStatus;
     tools: string[];
+    executionMode: ExecutionMode;
+    maxIterations: number;
   }): Promise<AgentRecord> {
     const result = await this.pool.query<AgentRow>(
       `
-        INSERT INTO agents (id, name, name_normalized, description, instructions, trigger, webhook_token, model, temperature, status, tools)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
-        RETURNING id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, created_at, updated_at
+        INSERT INTO agents (id, name, name_normalized, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13)
+        RETURNING id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations, created_at, updated_at
       `,
       [
         input.id,
@@ -68,6 +79,8 @@ export class AgentsRepository {
         input.temperature,
         input.status,
         JSON.stringify(input.tools),
+        input.executionMode,
+        input.maxIterations,
       ],
     );
 
@@ -77,7 +90,7 @@ export class AgentsRepository {
   async findAll(): Promise<AgentRecord[]> {
     const result = await this.pool.query<AgentRow>(
       `
-        SELECT id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, created_at, updated_at
+        SELECT id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations, created_at, updated_at
         FROM agents
         ORDER BY created_at DESC
       `,
@@ -89,7 +102,7 @@ export class AgentsRepository {
   async findById(id: string): Promise<AgentRecord | null> {
     const result = await this.pool.query<AgentRow>(
       `
-        SELECT id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, created_at, updated_at
+        SELECT id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations, created_at, updated_at
         FROM agents
         WHERE id = $1
       `,
@@ -102,7 +115,7 @@ export class AgentsRepository {
   async findByWebhookToken(token: string): Promise<AgentRecord | null> {
     const result = await this.pool.query<AgentRow>(
       `
-        SELECT id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, created_at, updated_at
+        SELECT id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations, created_at, updated_at
         FROM agents
         WHERE webhook_token = $1
       `,
@@ -124,6 +137,8 @@ export class AgentsRepository {
       temperature: number;
       status: AgentStatus;
       tools: string[];
+      executionMode: ExecutionMode;
+      maxIterations: number;
     },
   ): Promise<AgentRecord | null> {
     const result = await this.pool.query<AgentRow>(
@@ -139,9 +154,11 @@ export class AgentsRepository {
             temperature = $9,
             status = $10,
             tools = $11::jsonb,
+            execution_mode = $12,
+            max_iterations = $13,
             updated_at = NOW()
         WHERE id = $1
-        RETURNING id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, created_at, updated_at
+        RETURNING id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations, created_at, updated_at
       `,
       [
         id,
@@ -155,6 +172,8 @@ export class AgentsRepository {
         input.temperature,
         input.status,
         JSON.stringify(input.tools),
+        input.executionMode,
+        input.maxIterations,
       ],
     );
 
@@ -166,7 +185,7 @@ export class AgentsRepository {
       `
         DELETE FROM agents
         WHERE id = $1
-        RETURNING id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, created_at, updated_at
+        RETURNING id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations, created_at, updated_at
       `,
       [id],
     );

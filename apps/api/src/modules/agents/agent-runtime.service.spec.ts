@@ -31,6 +31,8 @@ const agent: AgentRecord = {
   temperature: 0.4,
   status: 'active',
   tools: [],
+  executionMode: 'loop',
+  maxIterations: 10,
   createdAt: new Date(),
   updatedAt: new Date(),
 };
@@ -345,5 +347,62 @@ describe('Agent trigger (spec 005)', () => {
     // A (depth 0), B (1), C (2); D would be depth 3 > limit 2.
     expect(repository.start).toHaveBeenCalledTimes(3);
     vi.unstubAllEnvs();
+  });
+});
+
+describe('Execution mode (spec 010)', () => {
+  let repository: {
+    start: ReturnType<typeof vi.fn>;
+    progress: ReturnType<typeof vi.fn>;
+    finish: ReturnType<typeof vi.fn>;
+  };
+  let service: InstanceType<typeof AgentRuntimeService>;
+
+  beforeEach(() => {
+    generate.mockReset();
+    repository = {
+      start: vi.fn().mockResolvedValue('run-1'),
+      progress: vi.fn().mockResolvedValue(undefined),
+      finish: vi.fn().mockResolvedValue(undefined),
+    };
+    service = new AgentRuntimeService(
+      repository as never,
+      { findById: vi.fn() } as never,
+    );
+  });
+
+  it('single shot makes one plain generation and returns its text (CA3)', async () => {
+    generate.mockResolvedValue({ text: 'plain answer, not JSON' });
+
+    await expect(
+      service.run({ ...agent, executionMode: 'single_shot' }, 'hello'),
+    ).resolves.toBe('plain answer, not JSON');
+
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(generate).toHaveBeenCalledWith('hello', {
+      modelSettings: { temperature: 0.4 },
+    });
+    expect(repository.finish).toHaveBeenCalledWith(
+      'run-1',
+      expect.objectContaining({ status: 'succeeded', iterations: 1 }),
+    );
+  });
+
+  it('single shot fails the run on a model error without retrying (CA3)', async () => {
+    generate.mockRejectedValue(new Error('provider down'));
+    await expect(
+      service.run({ ...agent, executionMode: 'single_shot' }, 'x'),
+    ).rejects.toThrow();
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("loop mode stops at the agent's own max iterations (CA4)", async () => {
+    generate.mockResolvedValue({ text: 'not json' });
+
+    await expect(
+      service.run({ ...agent, executionMode: 'loop', maxIterations: 3 }, 'x'),
+    ).rejects.toThrow('iteration limit reached');
+
+    expect(generate).toHaveBeenCalledTimes(3);
   });
 });
