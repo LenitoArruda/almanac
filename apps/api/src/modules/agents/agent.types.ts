@@ -22,6 +22,11 @@ export type AgentTrigger = {
 
 export type AgentStatus = 'draft' | 'active';
 
+export type ConversationTurn = {
+  role: 'user' | 'assistant';
+  content: string;
+};
+
 export type ExecutionMode = 'single_shot' | 'loop';
 
 export type AgentRecord = {

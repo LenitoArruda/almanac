@@ -257,6 +257,7 @@ export class AgentsService {
       const output = await this.agentRuntimeService.run(
         record,
         parsed.data.input,
+        parsed.data.history ?? [],
       );
       return { output };
     } catch {

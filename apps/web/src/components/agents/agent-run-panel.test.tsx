@@ -62,7 +62,47 @@ describe("run panel", () => {
     await user.click(screen.getByRole("button", { name: "Run agent" }));
     expect(await screen.findByText("SELECT * FROM users;")).toBeInTheDocument();
     expect(body).toEqual({ input: "list users" });
-    // The prompt box is cleared as soon as the prompt is sent.
+    // The prompt box is cleared as soon as the prompt is sent and becomes a reply box.
+    expect(screen.getByLabelText("Reply to the agent")).toHaveValue("");
+  });
+
+  it("continues the conversation by sending earlier turns, and can start over", async () => {
+    const agent = serve(makeAgent({ status: "active" }));
+    const bodies: unknown[] = [];
+    server.use(
+      http.post(`${API}/agents/${agent.id}/run`, async ({ request }) => {
+        const body = (await request.json()) as { input: string };
+        bodies.push(body);
+        return HttpResponse.json({ output: `answer to ${body.input}` });
+      }),
+    );
+    const { user } = renderApp(`/agents/${agent.id}`);
+    await user.type(
+      await screen.findByLabelText("Ask the agent something"),
+      "first",
+    );
+    await user.click(screen.getByRole("button", { name: "Run agent" }));
+    expect(await screen.findByText("answer to first")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Reply to the agent"), "second");
+    await user.click(screen.getByRole("button", { name: "Send reply" }));
+    expect(await screen.findByText("answer to second")).toBeInTheDocument();
+
+    expect(bodies).toEqual([
+      { input: "first" },
+      {
+        input: "second",
+        history: [
+          { role: "user", content: "first" },
+          { role: "assistant", content: "answer to first" },
+        ],
+      },
+    ]);
+    // Both exchanges stay visible in the thread.
+    expect(screen.getByText("answer to first")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "New conversation" }));
+    expect(screen.queryByText("answer to first")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Ask the agent something")).toHaveValue("");
   });
 

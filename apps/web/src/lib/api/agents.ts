@@ -2,6 +2,7 @@ import { apiRequest } from "./client";
 import type {
   Agent,
   AgentRun,
+  ConversationTurn,
   CreateAgentPayload,
   RunResult,
   ToolSummary,
@@ -20,9 +21,14 @@ export const createAgent = (payload: CreateAgentPayload) =>
 export const updateAgent = (id: string, payload: UpdateAgentPayload) =>
   apiRequest<Agent>("PATCH", `/agents/${encodeURIComponent(id)}`, payload);
 
-export const runAgent = (id: string, input: string) =>
+export const runAgent = (
+  id: string,
+  input: string,
+  history: ConversationTurn[] = [],
+) =>
   apiRequest<RunResult>("POST", `/agents/${encodeURIComponent(id)}/run`, {
     input,
+    ...(history.length > 0 ? { history } : {}),
   });
 
 export const listAgentRuns = (id: string) =>

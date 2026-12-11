@@ -101,6 +101,8 @@ export type AgentRun = {
   transitions: RunTransition[];
 };
 
+export type ConversationTurn = { role: "user" | "assistant"; content: string };
+
 export type RunResult = { output: string };
 
 export type WebhookAck = { accepted: true; agentId: string };

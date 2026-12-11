@@ -17,6 +17,7 @@ import {
 } from "@/lib/api/agents";
 import type {
   Agent,
+  ConversationTurn,
   CreateAgentPayload,
   UpdateAgentPayload,
 } from "@/lib/api/types";
@@ -107,7 +108,13 @@ export function useAgentRuns(id: string) {
 export function useRunAgent(id: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (input: string) => runAgent(id, input),
+    mutationFn: ({
+      input,
+      history,
+    }: {
+      input: string;
+      history?: ConversationTurn[];
+    }) => runAgent(id, input, history),
     // Both successes and failures are recorded in the history.
     onSettled: () => client.invalidateQueries({ queryKey: agentKeys.runs(id) }),
   });

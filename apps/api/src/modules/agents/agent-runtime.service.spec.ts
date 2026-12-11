@@ -406,3 +406,54 @@ describe('Execution mode (spec 010)', () => {
     expect(generate).toHaveBeenCalledTimes(3);
   });
 });
+
+describe('Conversation history (spec 011)', () => {
+  const history = [
+    { role: 'user' as const, content: 'Qual a capital da França?' },
+    { role: 'assistant' as const, content: 'Paris.' },
+  ];
+  let service: InstanceType<typeof AgentRuntimeService>;
+
+  beforeEach(() => {
+    generate.mockReset();
+    service = new AgentRuntimeService(
+      {
+        start: vi.fn().mockResolvedValue('run-1'),
+        progress: vi.fn().mockResolvedValue(undefined),
+        finish: vi.fn().mockResolvedValue(undefined),
+      } as never,
+      { findById: vi.fn() } as never,
+    );
+  });
+
+  it('single shot sends earlier turns followed by the new message (CA3)', async () => {
+    generate.mockResolvedValue({ text: 'Cerca de 2 milhões.' });
+    await service.run(
+      { ...agent, executionMode: 'single_shot' },
+      'E a população?',
+      history,
+    );
+    expect(generate).toHaveBeenCalledWith(
+      [
+        { role: 'user', content: 'Qual a capital da França?' },
+        { role: 'assistant', content: 'Paris.' },
+        { role: 'user', content: 'E a população?' },
+      ],
+      { modelSettings: { temperature: 0.4 } },
+    );
+  });
+
+  it('loop mode includes the conversation in the perception (CA3)', async () => {
+    generate.mockResolvedValue(final('ok'));
+    await service.run(
+      { ...agent, executionMode: 'loop' },
+      'E a população?',
+      history,
+    );
+    const perception = generate.mock.calls[0]?.[0] as string;
+    expect(perception).toContain('CONVERSATION SO FAR');
+    expect(perception).toContain('User: Qual a capital da França?');
+    expect(perception).toContain('Assistant: Paris.');
+    expect(perception).toContain('OBJECTIVE:\nE a população?');
+  });
+});

@@ -229,7 +229,11 @@ describe('AgentsService', () => {
       await expect(service.run(id, { input: 'give me sql' })).resolves.toEqual({
         output: 'SELECT 1;',
       });
-      expect(runtimeService.run).toHaveBeenCalledWith(record, 'give me sql');
+      expect(runtimeService.run).toHaveBeenCalledWith(
+        record,
+        'give me sql',
+        [],
+      );
     });
 
     it('refuses draft agents with a conflict', async () => {
@@ -527,5 +531,45 @@ describe('Execution mode (spec 010)', () => {
       existing.id,
       expect.objectContaining({ executionMode: 'loop', maxIterations: 7 }),
     );
+  });
+});
+
+describe('Conversation history (spec 011)', () => {
+  const build = (record: AgentRecord) => {
+    const repository = { findById: vi.fn().mockResolvedValue(record) };
+    const runtime = { run: vi.fn().mockResolvedValue('next') };
+    const service = new AgentsService(
+      repository as never,
+      {} as never,
+      runtime as never,
+    );
+    return { runtime, service };
+  };
+  const active = () => makeRecord({ status: 'active' });
+
+  it('forwards earlier turns to the runtime (CA1)', async () => {
+    const record = active();
+    const { runtime, service } = build(record);
+    const history = [
+      { role: 'user', content: 'hi' },
+      { role: 'assistant', content: 'hello' },
+    ];
+    await service.run(record.id, { input: 'and now?', history });
+    expect(runtime.run).toHaveBeenCalledWith(record, 'and now?', history);
+  });
+
+  it('rejects malformed history (CA2)', async () => {
+    const record = active();
+    const { runtime, service } = build(record);
+    for (const history of [
+      [{ role: 'system', content: 'x' }],
+      [{ role: 'user', content: '' }],
+      Array.from({ length: 41 }, () => ({ role: 'user', content: 'x' })),
+    ]) {
+      await expect(
+        service.run(record.id, { input: 'x', history }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    }
+    expect(runtime.run).not.toHaveBeenCalled();
   });
 });

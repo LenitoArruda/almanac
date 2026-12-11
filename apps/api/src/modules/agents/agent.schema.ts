@@ -90,9 +90,18 @@ export const updateAgentSchema = z
     message: 'at least one field must be provided',
   });
 
+export const conversationTurnSchema = z
+  .object({
+    role: z.enum(['user', 'assistant']),
+    content: z.string().min(1).max(20000),
+  })
+  .strict();
+
 export const runAgentSchema = z
   .object({
     input: z.string().trim().min(1).max(20000),
+    // Earlier turns of the conversation; the server keeps no conversation state.
+    history: z.array(conversationTurnSchema).max(40).optional(),
   })
   .strict();
 

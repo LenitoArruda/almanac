@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Agent } from '@mastra/core/agent';
 import { z } from 'zod';
-import type { AgentRecord } from './agent.types.js';
+import type { AgentRecord, ConversationTurn } from './agent.types.js';
 import {
   describeEnabledTools,
   executeTool,
@@ -102,8 +102,20 @@ export function buildPerception(
   objective: string,
   history: LoopObservation[],
   tools: ReturnType<typeof describeEnabledTools>,
+  conversation: ConversationTurn[] = [],
 ): string {
-  const lines = [`OBJECTIVE:\n${objective}`, ''];
+  const lines: string[] = [];
+  if (conversation.length > 0) {
+    lines.push(
+      'CONVERSATION SO FAR (the OBJECTIVE below is the latest user message):',
+      ...conversation.map(
+        (turn) =>
+          `${turn.role === 'user' ? 'User' : 'Assistant'}: ${turn.content}`,
+      ),
+      '',
+    );
+  }
+  lines.push(`OBJECTIVE:\n${objective}`, '');
   if (tools.length === 0) {
     lines.push('TOOLS: none. Answer directly.');
   } else {
@@ -188,6 +200,7 @@ export class AgentRuntimeService {
     source: AgentRunSource,
     prompt: string,
     origin?: RunOrigin,
+    conversation: ConversationTurn[] = [],
   ): Promise<string> {
     const startedAt = Date.now();
     const runId = await this.startRecord(agent, source, prompt, origin);
@@ -206,15 +219,28 @@ export class AgentRuntimeService {
       decide: async ({ objective, history }) => {
         if (agent.executionMode === 'single_shot') {
           // One plain generation, no tools: the reply is the final answer.
-          const result = await model.generate(objective, {
-            modelSettings: { temperature: agent.temperature },
-          });
+          const result = await model.generate(
+            conversation.length > 0
+              ? [
+                  ...conversation.map((turn) =>
+                    turn.role === 'user'
+                      ? { role: 'user' as const, content: turn.content }
+                      : { role: 'assistant' as const, content: turn.content },
+                  ),
+                  { role: 'user' as const, content: objective },
+                ]
+              : objective,
+            {
+              modelSettings: { temperature: agent.temperature },
+            },
+          );
           return { kind: 'final', answer: result.text };
         }
         const perception = buildPerception(
           objective,
           history,
           describeEnabledTools(agent.tools),
+          conversation,
         );
         const result = await model.generate(perception, {
           modelSettings: { temperature: agent.temperature },
@@ -371,8 +397,12 @@ export class AgentRuntimeService {
   }
 
   /** Runs the agent once with a user prompt and waits for the final answer. */
-  async run(agent: AgentRecord, prompt: string): Promise<string> {
-    return this.execute(agent, 'manual', prompt);
+  async run(
+    agent: AgentRecord,
+    prompt: string,
+    conversation: ConversationTurn[] = [],
+  ): Promise<string> {
+    return this.execute(agent, 'manual', prompt, undefined, conversation);
   }
 }
 
