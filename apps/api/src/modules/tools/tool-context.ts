@@ -14,8 +14,23 @@ export type RunMemory = {
   saveNote(key: string, value: string): { key: string; replaced: boolean };
 };
 
+/** RAG operations available to the tools of one run (spec 013). */
+export type RunRag = {
+  search(
+    query: string,
+    topK?: number,
+  ): Promise<
+    { score: number; sourceId: string; title: string; text: string }[]
+  >;
+  listSources(): Promise<
+    { id: string; title: string; kind: 'text' | 'file'; chunkCount: number }[]
+  >;
+};
+
 /** What the platform hands to tools that need to know who is calling. */
 export type ToolContext = {
   agentId: string;
   memory: RunMemory;
+  /** Present when the RAG module is wired in. */
+  rag?: RunRag;
 };

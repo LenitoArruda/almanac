@@ -4,6 +4,7 @@ import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { DatabaseModule } from './modules/database/database.module.js';
 import { AgentsModule } from './modules/agents/agents.module.js';
+import { RagModule } from './modules/rag/rag.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -19,6 +20,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     }),
     DatabaseModule,
     AgentsModule,
+    RagModule,
   ],
   controllers: [AppController],
   providers: [AppService],

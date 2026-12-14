@@ -19,6 +19,8 @@ describe('tools registry', () => {
       'memory.forget',
       'memory.recall',
       'memory.soft.save',
+      'rag.search',
+      'rag.list_sources',
     ]);
     expect(tools[0]?.parameters.map((p) => [p.name, p.type])).toEqual([
       ['latitude', 'number'],

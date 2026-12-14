@@ -30,6 +30,7 @@ The project centralizes the whole agent lifecycle: create, list, update, delete,
 - **Node.js** `>= 24`
 - **Bun** `1.4.4`
 - **PostgreSQL** (local or remote)
+- **Docker** (optional): only for the `/rag` local vector database
 
 ---
 
@@ -54,6 +55,8 @@ Variables in `.env.example`:
 | `DATABASE_URL`   | PostgreSQL connection string                                                         |
 | `MASTRA_MODEL`   | Mastra runtime model (default: `openai/gpt-4o-mini`)                                 |
 | `OPENAI_API_KEY` | Provider key (depends on the model); required to run agents (`POST /agents/:id/run`) |
+
+RAG (`/rag`, spec 013) needs a local vector database. Start it with `docker compose up -d` (Pinecone Local on `http://localhost:5080`, override with `PINECONE_URL`); embeddings reuse `OPENAI_API_KEY`. It is an **in-memory emulator**: ingested documents are lost whenever the container stops or restarts. The API boots without it; only `/rag` is unavailable.
 
 The web app uses `apps/web/.env` (copy from `apps/web/.env.example`):
 

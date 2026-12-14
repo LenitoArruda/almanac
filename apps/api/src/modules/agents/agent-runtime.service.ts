@@ -1,9 +1,11 @@
+import { RagService } from '../rag/rag.service.js';
 import { Injectable, Logger } from '@nestjs/common';
 import { Agent } from '@mastra/core/agent';
 import { z } from 'zod';
 import type { AgentRecord, ConversationTurn } from './agent.types.js';
 import {
   describeEnabledTools,
+  effectiveToolIds,
   executeTool,
   validateToolCall,
 } from '../tools/tools.registry.js';
@@ -198,6 +200,12 @@ export function buildPerception(
       ),
     );
   }
+  if (tools.some((tool) => tool.id.startsWith('rag.'))) {
+    lines.push(
+      '',
+      'KNOWLEDGE SOURCE: use ONLY the rag.* tools to find information. Answer using solely what they return; do not use your own general knowledge or outside sources. In your final answer ALWAYS name the source document(s) (the "title" returned by rag.search, i.e. the file name or text title) each piece of information came from, for example "Source: manual.pdf". If the RAG has nothing relevant, say you did not find it in the RAG and cite no source.',
+    );
+  }
   lines.push('');
   if (history.length === 0) {
     lines.push('PREVIOUS STEPS: none yet.');
@@ -233,6 +241,7 @@ export class AgentRuntimeService {
     private readonly runsRepository: AgentRunsRepository,
     private readonly agentsRepository: AgentsRepository,
     private readonly memoryService: AgentMemoryService,
+    private readonly ragService?: RagService,
   ) {}
 
   private get chainMaxDepth(): number {
@@ -286,6 +295,8 @@ export class AgentRuntimeService {
     const model = this.buildAgent(agent);
     // Notes live only in this run's handle and are dropped when it ends (spec 012).
     const runMemory = this.memoryService.forRun(agent.id);
+    // With rag.* enabled the agent may only search the RAG (spec 013).
+    const activeTools = effectiveToolIds(agent.tools);
 
     const outcome = await runAgentLoop({
       objective: prompt,
@@ -321,19 +332,20 @@ export class AgentRuntimeService {
         const perception = buildPerception(
           objective,
           history,
-          describeEnabledTools(agent.tools),
+          describeEnabledTools(activeTools),
           conversation,
           await this.loadMemory(agent, runMemory.notes()),
         );
         const result = await model.generate(perception, {
           modelSettings: { temperature: agent.temperature },
         });
-        return parseDecision(result.text, agent.tools);
+        return parseDecision(result.text, activeTools);
       },
       act: (tool, args) =>
-        executeTool(agent.tools, tool, args, {
+        executeTool(activeTools, tool, args, {
           agentId: agent.id,
           memory: runMemory,
+          ...(this.ragService ? { rag: this.ragService } : {}),
         }),
       onChange: (snapshot) => this.recordProgress(runId, agent, snapshot),
     });

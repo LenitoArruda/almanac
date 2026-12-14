@@ -25,6 +25,7 @@ Oferecer uma plataforma única para gerenciar agentes privados/customizados, com
 - ✅ Console web para operar o ciclo de vida (criar, consultar, editar, remover, triggers e teste de webhook — spec 002)
 - ✅ Loop de execução com estado, objetivo e transições visíveis no histórico de runs (spec 009)
 - ✅ Memória dos agentes como tools: fatos de longo prazo persistidos por agente e notas de curto prazo do run, habilitáveis por agente no modo loop, com seção Memory somente leitura no console (spec 012)
+- ✅ Fonte de dados externa e ingestão de conhecimento: banco vetorial local (Pinecone Local em Docker, **volátil**) e página/API `/rag` para ingerir texto e arquivos `.md`, `.txt`, `.pdf`, `.doc`/`.docx`, listar e remover documentos (spec 013). Os agentes ainda não consultam esse conteúdo Os agentes consultam o corpus pelas tools `rag.search` (busca semântica, top-k trechos) e `rag.list_sources` (só metadados), habilitáveis por agente no modo Loop.
 - ⏳ Execução de agente (disparo mínimo por trigger webhook/cron implementado; contrato completo pendente)
 - ⏳ Verificação de agente (critério a definir em spec)
 

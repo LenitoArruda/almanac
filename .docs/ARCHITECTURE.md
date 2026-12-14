@@ -26,6 +26,7 @@ Estado atual:
 - ✅ Trigger `agent`: ao fim de um run bem-sucedido, executa outro agente ativo; limite de profundidade `AGENT_CHAIN_MAX_DEPTH` (spec 005)
 - ✅ Loop do agente controlado pela plataforma (Perceber → Raciocinar → Agir → Observar → Iterar) com estado, objetivo e transições registradas no histórico de runs (spec 009); a Mastra é usada só como cliente do modelo
 - ✅ Memória dos agentes como tools (spec 012): longo prazo (fatos chave/valor persistidos por agente, até 100 chaves: `memory.save`, `memory.forget`, `memory.recall`) e curto prazo (notas só do run: `memory.soft.save`); os fatos principais são injetados na percepção do loop e a consulta somente leitura é `GET /agents/:id/memory`. Só no modo loop
+- ✅ Ingestão de conhecimento em `/rag` (spec 013): banco vetorial Pinecone Local em Docker (`docker compose up -d`, em memória, sem manutenção desde 2026-10-07: os dados somem ao reiniciar), acessado por REST (`fetch`); embeddings OpenAI `text-embedding-3-small`. A lista de documentos vem do próprio banco (registro `doc:<id>` + trechos `chunk:<id>#<n>`), então nunca diverge dele. Endpoints: `POST /rag/texts`, `POST /rag/files`, `GET /rag/documents`, `DELETE /rag/documents/:id`. Opcional no boot Os agentes consultam o corpus pelas tools `rag.search` (busca semântica, top-k trechos) e `rag.list_sources` (só metadados), habilitáveis por agente no modo Loop.
 - ⏳ Verificação de agente e streaming
 
 ---
@@ -74,6 +75,7 @@ apps/api/
 │       ├── database/
 │       │   ├── database.constants.ts
 │       │   └── database.module.ts
+│       ├── rag/             # ingestão /rag: controller, service, vector-store (Pinecone), embeddings, extract, chunker
 │       └── agents/
 │           ├── agents.module.ts
 │           ├── agents.controller.ts
@@ -102,20 +104,23 @@ apps/api/
 
 ## 3. Stack
 
-| Camada             | Tecnologia                               | Estado      |
-| ------------------ | ---------------------------------------- | ----------- |
-| Monorepo           | Turborepo 2 + Bun                        | ✅          |
-| API                | NestJS 12 + TypeScript (ESM)             | ✅          |
-| Web                | React + Vite + Tailwind + shadcn/ui      | ✅          |
-| Testes (web)       | Vitest + Testing Library + MSW           | ✅          |
-| Lint               | ESLint (config compartilhada) + Prettier | ✅          |
-| Tipagem            | TypeScript strict                        | ✅          |
-| Testes             | Vitest + Supertest (API)                 | ✅          |
-| Observabilidade    | `@nestjs/observe` (opcional)             | ✅          |
-| Git hooks          | Lefthook + lint-staged + commitlint      | ✅          |
-| Banco de dados     | PostgreSQL (`pg`)                        | ✅          |
-| Agendamento        | `@nestjs/schedule` (cron)                | ✅          |
-| Runtime de agentes | `@mastra/core`                           | ✅ (mínimo) |
+| Camada             | Tecnologia                                                | Estado        |
+| ------------------ | --------------------------------------------------------- | ------------- |
+| Monorepo           | Turborepo 2 + Bun                                         | ✅            |
+| API                | NestJS 12 + TypeScript (ESM)                              | ✅            |
+| Web                | React + Vite + Tailwind + shadcn/ui                       | ✅            |
+| Testes (web)       | Vitest + Testing Library + MSW                            | ✅            |
+| Lint               | ESLint (config compartilhada) + Prettier                  | ✅            |
+| Tipagem            | TypeScript strict                                         | ✅            |
+| Testes             | Vitest + Supertest (API)                                  | ✅            |
+| Observabilidade    | `@nestjs/observe` (opcional)                              | ✅            |
+| Git hooks          | Lefthook + lint-staged + commitlint                       | ✅            |
+| Banco de dados     | PostgreSQL (`pg`)                                         | ✅            |
+| Agendamento        | `@nestjs/schedule` (cron)                                 | ✅            |
+| Runtime de agentes | `@mastra/core`                                            | ✅ (mínimo)   |
+| Banco vetorial     | Pinecone Local (Docker, volátil) via REST                 | ✅ (spec 013) |
+| Embeddings         | OpenAI `text-embedding-3-small` via REST                  | ✅ (spec 013) |
+| Extração de texto  | `unpdf` (PDF), `mammoth` (.docx), `word-extractor` (.doc) | ✅ (spec 013) |
 
 ---
 
@@ -160,6 +165,10 @@ Variáveis de ambiente relevantes:
 | `AGENT_LOOP_MAX_ITERATIONS`  | Máximo de iterações por run do loop (default 10)                                         | ✅ opcional                                 |
 | `AGENT_LOOP_MAX_DURATION_MS` | Tempo máximo por run em ms (default 120000)                                              | ✅ opcional                                 |
 | `OPENAI_API_KEY`             | Chave do provider (quando o modelo exigir OpenAI)                                        | ✅ conforme modelo                          |
+| `PINECONE_URL`               | Endereço do Pinecone Local (default `http://localhost:5080`; spec 013)                   | ✅ opcional                                 |
+| `PINECONE_API_KEY`           | Chave enviada ao Pinecone (default `local`, o emulador não valida)                       | ✅ opcional                                 |
+| `RAG_INDEX_NAME`             | Nome do índice vetorial (default `almanac-rag`)                                          | ✅ opcional                                 |
+| `RAG_EMBEDDING_MODEL`        | Modelo de embeddings da OpenAI (default `text-embedding-3-small`, usa `OPENAI_API_KEY`)  | ✅ opcional                                 |
 | `OBSERVE_APP_KEY`            | Chave do NestJS Observe                                                                  | ✅ opcional                                 |
 | `OBSERVE_APP_SECRET`         | Segredo do NestJS Observe                                                                | ✅ opcional                                 |
 
@@ -183,22 +192,23 @@ Variáveis de ambiente relevantes:
 
 ## 7. Decisões arquiteturais
 
-| Decisão                                                                                        | Motivo                                                                                           | Estado      |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------- |
-| Monorepo com Turborepo + Bun                                                                   | Compartilhar código, cache e execução                                                            | ✅          |
-| API separada em NestJS 12 (ESM)                                                                | Isolar regras de negócio do frontend                                                             | ✅          |
-| Web em React + Vite                                                                            | Interface leve e rápida para operação do produto                                                 | ⏳          |
-| TypeScript strict em todos os apps                                                             | Segurança de tipos no monorepo                                                                   | ✅          |
-| ESLint compartilhado em pacote                                                                 | Padronização de lint entre workspaces                                                            | ✅          |
-| PostgreSQL como fonte de verdade                                                               | Persistência relacional simples para CRUD                                                        | ✅          |
-| `pg` + SQL migration simples                                                                   | Menor complexidade para v1; sem ORM pesado                                                       | ✅          |
-| Mastra (`@mastra/core`) como runtime mínimo                                                    | Reaproveitar runtime de agente sem acoplar CRUD ao Mastra                                        | ✅          |
-| Loop do agente na plataforma (Mastra só gera, sem tools)                                       | Controle de etapas, limites e estado observável (spec 009)                                       | ✅          |
-| Memória por tools com contexto por run (fatos em tabela própria; notas em memória do processo) | Agente decide o que lembrar; isolamento por agente e descarte das notas ao fim do run (spec 012) | ✅          |
-| `@nestjs/schedule` para cron                                                                   | Pacote first-party Nest para agendamento                                                         | ✅          |
-| Observabilidade com `@nestjs/observe`                                                          | Traces, logs e métricas no scaffold da API                                                       | ✅ opcional |
-| Web em Vite + React Router + TanStack Query + RHF/zod                                          | SPA sem SSR; server state, rotas e formulários com libs consolidadas                             | ✅          |
-| shadcn/ui sobre Tailwind v4 com tokens próprios (claro/escuro)                                 | Direção visual "field guide"; tema escuro por variáveis CSS                                      | ✅          |
+| Decisão                                                                                          | Motivo                                                                                           | Estado      |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ----------- |
+| Monorepo com Turborepo + Bun                                                                     | Compartilhar código, cache e execução                                                            | ✅          |
+| API separada em NestJS 12 (ESM)                                                                  | Isolar regras de negócio do frontend                                                             | ✅          |
+| Web em React + Vite                                                                              | Interface leve e rápida para operação do produto                                                 | ⏳          |
+| TypeScript strict em todos os apps                                                               | Segurança de tipos no monorepo                                                                   | ✅          |
+| ESLint compartilhado em pacote                                                                   | Padronização de lint entre workspaces                                                            | ✅          |
+| PostgreSQL como fonte de verdade                                                                 | Persistência relacional simples para CRUD                                                        | ✅          |
+| `pg` + SQL migration simples                                                                     | Menor complexidade para v1; sem ORM pesado                                                       | ✅          |
+| Mastra (`@mastra/core`) como runtime mínimo                                                      | Reaproveitar runtime de agente sem acoplar CRUD ao Mastra                                        | ✅          |
+| Loop do agente na plataforma (Mastra só gera, sem tools)                                         | Controle de etapas, limites e estado observável (spec 009)                                       | ✅          |
+| Memória por tools com contexto por run (fatos em tabela própria; notas em memória do processo)   | Agente decide o que lembrar; isolamento por agente e descarte das notas ao fim do run (spec 012) | ✅          |
+| Pinecone Local (Docker) como única fonte de dados externa; lista de documentos derivada do banco | Pedido do produto; evita estado paralelo que dessincroniza quando o emulador reinicia (spec 013) | ✅ volátil  |
+| `@nestjs/schedule` para cron                                                                     | Pacote first-party Nest para agendamento                                                         | ✅          |
+| Observabilidade com `@nestjs/observe`                                                            | Traces, logs e métricas no scaffold da API                                                       | ✅ opcional |
+| Web em Vite + React Router + TanStack Query + RHF/zod                                            | SPA sem SSR; server state, rotas e formulários com libs consolidadas                             | ✅          |
+| shadcn/ui sobre Tailwind v4 com tokens próprios (claro/escuro)                                   | Direção visual "field guide"; tema escuro por variáveis CSS                                      | ✅          |
 
 ---
 

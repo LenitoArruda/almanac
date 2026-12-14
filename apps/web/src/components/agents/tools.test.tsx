@@ -55,6 +55,8 @@ describe("tools in the UI", () => {
       screen.getByLabelText("System prompt"),
       "Answer weather questions",
     );
+    // Tools need Loop mode: the checkbox is disabled in single shot.
+    await user.selectOptions(screen.getByLabelText("Execution mode"), "loop");
     await user.click(checkbox);
     await user.click(screen.getByRole("button", { name: "Create agent" }));
     await waitFor(() =>
@@ -132,7 +134,7 @@ describe("tools in the UI", () => {
       description,
       parameters: [{ name: "key", type: "string", description: "Key" }],
     }));
-    const agent = makeAgent({ tools: [] });
+    const agent = makeAgent({ tools: [], executionMode: "loop" });
     let body: unknown;
     server.use(
       http.get(`${API}/tools`, () =>
@@ -159,5 +161,78 @@ describe("tools in the UI", () => {
     await user.click(screen.getByRole("checkbox", { name: "memory.recall" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(body).toEqual({ tools: ["memory.recall"] }));
+  });
+});
+
+describe("RAG-only mode in the tools field (spec 013, CA25)", () => {
+  const tools = [
+    {
+      id: "web_search",
+      name: "Web search",
+      description: "Searches Google.",
+      parameters: [],
+    },
+    {
+      id: "run_command",
+      name: "Run command",
+      description: "Runs a program.",
+      parameters: [],
+    },
+    {
+      id: "rag.search",
+      name: "rag.search",
+      description: "Semantic search.",
+      parameters: [],
+    },
+  ];
+
+  it("unchecks and disables external tools while a rag tool is on", async () => {
+    server.use(http.get(`${API}/tools`, () => HttpResponse.json(tools)));
+    const { user } = renderApp("/agents/new");
+    const web = await screen.findByRole("checkbox", { name: /Web search/ });
+    await user.selectOptions(screen.getByLabelText("Execution mode"), "loop");
+    const command = screen.getByRole("checkbox", { name: /Run command/ });
+    await user.click(web);
+    expect(web).toBeChecked();
+
+    await user.click(screen.getByRole("checkbox", { name: /rag\.search/ }));
+    expect(web).not.toBeChecked();
+    expect(web).toBeDisabled();
+    expect(command).toBeEnabled();
+    expect(
+      screen.getAllByText(/Unavailable while RAG tools are enabled/),
+    ).toHaveLength(1);
+
+    await user.click(screen.getByRole("checkbox", { name: /rag\.search/ }));
+    expect(web).toBeEnabled();
+  });
+});
+
+describe("tools need Loop mode in the form", () => {
+  it("blocks enabling tools in single shot and single shot while tools are on", async () => {
+    const { user } = renderApp("/agents/new");
+    const tool = await screen.findByRole("checkbox", {
+      name: /Get temperature/,
+    });
+    const mode = screen.getByLabelText("Execution mode");
+
+    // Single shot is the default: tools cannot be enabled.
+    expect(tool).toBeDisabled();
+    expect(
+      screen.getByText(/Switch the execution mode to Loop to enable them/),
+    ).toBeInTheDocument();
+
+    await user.selectOptions(mode, "loop");
+    expect(tool).toBeEnabled();
+    await user.click(tool);
+
+    // With a tool on, single shot cannot be chosen.
+    expect(screen.getByRole("option", { name: "Single shot" })).toBeDisabled();
+    expect(
+      screen.getByText(/unavailable while tools are enabled/),
+    ).toBeInTheDocument();
+
+    await user.click(tool);
+    expect(screen.getByRole("option", { name: "Single shot" })).toBeEnabled();
   });
 });
