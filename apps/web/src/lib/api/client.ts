@@ -85,13 +85,18 @@ export async function apiRequest<T>(
   path: string,
   body?: unknown,
 ): Promise<T> {
+  // FormData sets its own multipart Content-Type (with the boundary).
+  const isForm = body instanceof FormData;
   let response: Response;
   try {
     response = await fetch(`${getApiUrl()}${path}`, {
       method,
       headers:
-        body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+        body === undefined || isForm
+          ? undefined
+          : { "Content-Type": "application/json" },
+      body:
+        body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     });
   } catch {
     throw new ApiError({

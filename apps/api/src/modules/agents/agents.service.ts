@@ -45,6 +45,22 @@ function normalizeTools(tools: string[] | undefined): string[] | undefined {
   return unique;
 }
 
+/** Tools only run in Loop mode (spec 010), so single shot cannot have any enabled. */
+function assertToolsFitMode(mode: string, tools: string[]): void {
+  if (mode === 'single_shot' && tools.length > 0) {
+    throw new BadRequestException({
+      message: 'Invalid agent payload',
+      errors: [
+        {
+          path: 'executionMode',
+          message:
+            'Tools only work in Loop mode. Use Loop or remove the tools.',
+        },
+      ],
+    });
+  }
+}
+
 function isUniqueViolation(error: unknown): boolean {
   return (
     typeof error === 'object' &&
@@ -136,6 +152,9 @@ export class AgentsService {
     const { trigger, webhookToken } = buildTrigger(data.trigger, null);
     const id = randomUUID();
     await this.assertChainTarget(id, trigger);
+    const tools = normalizeTools(data.tools) ?? [];
+    const executionMode = data.executionMode ?? 'single_shot';
+    assertToolsFitMode(executionMode, tools);
 
     try {
       const record = await this.agentsRepository.create({
@@ -148,8 +167,8 @@ export class AgentsService {
         model: data.model ?? process.env.MASTRA_MODEL ?? DEFAULT_MODEL,
         temperature: data.temperature ?? 1,
         status: data.status ?? 'draft',
-        tools: normalizeTools(data.tools) ?? [],
-        executionMode: data.executionMode ?? 'single_shot',
+        tools,
+        executionMode,
         maxIterations: data.maxIterations ?? 5,
       });
 
@@ -207,6 +226,14 @@ export class AgentsService {
       await this.assertChainTarget(id, trigger);
     }
 
+    const nextTools = normalizeTools(data.tools) ?? existing.tools;
+    const nextMode = data.executionMode ?? existing.executionMode;
+    // Only checked when the request touches tools or mode, so agents saved before
+    // this rule can still be edited in other ways.
+    if (data.tools !== undefined || data.executionMode !== undefined) {
+      assertToolsFitMode(nextMode, nextTools);
+    }
+
     try {
       const updated = await this.agentsRepository.update(id, {
         name: nextName,
@@ -217,8 +244,8 @@ export class AgentsService {
         model: data.model ?? existing.model,
         temperature: data.temperature ?? existing.temperature,
         status: data.status ?? existing.status,
-        tools: normalizeTools(data.tools) ?? existing.tools,
-        executionMode: data.executionMode ?? existing.executionMode,
+        tools: nextTools,
+        executionMode: nextMode,
         maxIterations: data.maxIterations ?? existing.maxIterations,
       });
 

@@ -11,6 +11,12 @@ import {
   memorySoftSaveInputSchema,
 } from './memory.tool.js';
 import { openaiInputSchema, runOpenai } from './openai.tool.js';
+import {
+  ragListSources,
+  ragListSourcesInputSchema,
+  ragSearch,
+  ragSearchInputSchema,
+} from './rag.tool.js';
 import type { ToolContext } from './tool-context.js';
 import { getTemperature, getTemperatureInputSchema } from './weather.tool.js';
 import { webSearch, webSearchInputSchema } from './web-search.tool.js';
@@ -97,6 +103,22 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
     inputSchema: memorySoftSaveInputSchema,
     execute: memorySoftSave as ToolDefinition['execute'],
   },
+  {
+    id: 'rag.search',
+    name: 'rag.search',
+    description:
+      'Semantic search over the RAG corpus. Returns top-k text chunks with score, source id, and title. Use when answering needs private documents.',
+    inputSchema: ragSearchInputSchema,
+    execute: ragSearch as ToolDefinition['execute'],
+  },
+  {
+    id: 'rag.list_sources',
+    name: 'rag.list_sources',
+    description:
+      'List RAG sources ingested (metadata only: id, title, kind, chunkCount).',
+    inputSchema: ragListSourcesInputSchema,
+    execute: ragListSources as ToolDefinition['execute'],
+  },
 ];
 
 function describeType(schema: z.ZodType): string {
@@ -117,6 +139,27 @@ export function listTools(): ToolSummary[] {
       }),
     ),
   }));
+}
+
+/** Tools that fetch information from outside the RAG corpus (spec 013, RAG-only mode). */
+export const EXTERNAL_LOOKUP_TOOL_IDS = [
+  'web_search',
+  'openai',
+  'get_temperature',
+] as const;
+
+export const hasRagTools = (ids: string[]) =>
+  ids.some((id) => id.startsWith('rag.'));
+
+/**
+ * The tools an agent can really use: with any rag.* tool enabled the agent may
+ * only look things up in the RAG, so external lookup tools are removed.
+ */
+export function effectiveToolIds(ids: string[]): string[] {
+  if (!hasRagTools(ids)) return ids;
+  return ids.filter(
+    (id) => !(EXTERNAL_LOOKUP_TOOL_IDS as readonly string[]).includes(id),
+  );
 }
 
 export function isKnownToolId(id: string): boolean {

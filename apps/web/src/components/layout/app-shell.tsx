@@ -1,4 +1,4 @@
-import { Clock, Menu, Plus, Webhook } from "lucide-react";
+import { BookOpen, Bot, Clock, Menu, Plus, Webhook } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { Button } from "@/components/ui/button";
@@ -85,6 +85,36 @@ function AgentIndex() {
   );
 }
 
+function MainNav() {
+  const items = [
+    { to: "/agents", label: "Agents", icon: Bot },
+    { to: "/rag", label: "RAG", icon: BookOpen },
+  ];
+  return (
+    <nav aria-label="Main">
+      <ul className="-mx-2 space-y-0.5">
+        {items.map(({ to, label, icon: Icon }) => (
+          <li key={to}>
+            <NavLink
+              to={to}
+              className={({ isActive }) =>
+                cn(
+                  "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-line/50",
+                  isActive &&
+                    "text-accent underline decoration-accent underline-offset-4",
+                )
+              }
+            >
+              <Icon aria-hidden="true" className="size-4" />
+              {label}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
 function Brand() {
   return (
     <Link to="/agents" aria-label="Almanac home">
@@ -110,6 +140,7 @@ export function AppShell() {
           <Brand />
           <ThemeToggle />
         </div>
+        <MainNav />
         <AgentIndex />
       </aside>
 
@@ -119,11 +150,7 @@ export function AppShell() {
           <ThemeToggle />
           <Dialog open={drawerOpen} onOpenChange={setDrawerOpen}>
             <DialogTrigger asChild>
-              <Button
-                variant="secondary"
-                size="icon"
-                aria-label="Open agent index"
-              >
+              <Button variant="secondary" size="icon" aria-label="Open menu">
                 <Menu aria-hidden="true" className="size-4" />
               </Button>
             </DialogTrigger>
@@ -132,9 +159,12 @@ export function AppShell() {
                 <Wordmark />
               </DialogTitle>
               <DialogDescription className="sr-only">
-                Browse agents
+                Browse the app and your agents
               </DialogDescription>
-              <AgentIndex />
+              <div className="flex min-h-0 flex-1 flex-col gap-6">
+                <MainNav />
+                <AgentIndex />
+              </div>
             </DialogContent>
           </Dialog>
         </div>
