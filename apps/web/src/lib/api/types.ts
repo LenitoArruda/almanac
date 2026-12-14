@@ -56,6 +56,13 @@ export type UpdateAgentPayload = {
   maxIterations?: number;
 };
 
+/** A long-term memory fact the agent saved (spec 012). */
+export type MemoryFact = {
+  key: string;
+  value: string;
+  updatedAt: string;
+};
+
 export type ToolSummary = {
   id: string;
   name: string;
@@ -89,6 +96,7 @@ export type AgentRun = {
   source: "manual" | "webhook" | "cron" | "agent";
   originAgentId: string | null;
   originAgentName: string | null;
+  conversationId: string | null;
   status: "running" | "succeeded" | "failed";
   input: string;
   output: string | null;

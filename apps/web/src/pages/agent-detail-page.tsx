@@ -1,5 +1,6 @@
 import { Pencil } from "lucide-react";
 import { Link, useParams } from "react-router";
+import { AgentMemorySection } from "@/components/agents/agent-memory-section";
 import { AgentRunPanel } from "@/components/agents/agent-run-panel";
 import { AgentToolsSection } from "@/components/agents/agent-tools-section";
 import { RunHistory } from "@/components/agents/run-history";
@@ -114,6 +115,8 @@ export function AgentDetailPage() {
           </section>
 
           <AgentToolsSection agent={agent} />
+
+          <AgentMemorySection agent={agent} />
 
           <section aria-labelledby="trigger-heading" className="space-y-6">
             <h2 id="trigger-heading" className="text-xl">

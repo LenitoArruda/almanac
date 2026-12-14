@@ -1,0 +1,21 @@
+/** Memory operations available to the tools of one run (spec 012). */
+export type RunMemory = {
+  /** Long-term: upserts a fact for the run's agent. */
+  save(key: string, value: string): Promise<{ key: string; replaced: boolean }>;
+  /** Long-term: deletes a fact; a missing key is not an error. */
+  forget(key: string): Promise<{ key: string; deleted: boolean }>;
+  /** Long-term: looks a fact up by exact key. */
+  recall(
+    key: string,
+  ): Promise<
+    { key: string; found: true; value: string } | { key: string; found: false }
+  >;
+  /** Short-term: writes a scratchpad note that lives only in this run. */
+  saveNote(key: string, value: string): { key: string; replaced: boolean };
+};
+
+/** What the platform hands to tools that need to know who is calling. */
+export type ToolContext = {
+  agentId: string;
+  memory: RunMemory;
+};

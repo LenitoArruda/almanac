@@ -5,7 +5,7 @@ import { Markdown } from "@/components/ui/markdown";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAgentRuns } from "@/hooks/agents";
 import type { AgentRun, RunState, RunTransition } from "@/lib/api/types";
-import { formatDateTime, formatDuration } from "@/lib/format";
+import { formatDateTime, formatDuration, needsReply } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const SOURCE: Record<AgentRun["source"], { label: string; tone: BadgeTone }> = {
@@ -105,13 +105,13 @@ function Column({
   );
 }
 
-function RunItem({ run }: { run: AgentRun }) {
+function RunEntry({ run }: { run: AgentRun }) {
   const failed = run.status === "failed";
   const running = run.status === "running";
   const state = run.state ? STATE[run.state] : null;
   const source = SOURCE[run.source];
   return (
-    <li className="space-y-2 border-t border-line px-4 py-3 first:border-t-0">
+    <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Badge tone={running ? "info" : failed ? "fail" : "ok"}>
           <Dot />
@@ -163,8 +163,138 @@ function RunItem({ run }: { run: AgentRun }) {
       {run.transitions.length > 0 ? (
         <Timeline transitions={run.transitions} />
       ) : null}
+    </div>
+  );
+}
+
+const ITEM = "border-t border-line px-4 py-3 first:border-t-0";
+
+/** Runs of one conversation, oldest first, shown as a single history entry. */
+function ConversationItem({ runs }: { runs: AgentRun[] }) {
+  const first = runs[0] as AgentRun;
+  const latest = runs[runs.length - 1] as AgentRun;
+  const failed = latest.status === "failed";
+  const pending =
+    latest.status === "succeeded" && needsReply(latest.output ?? "");
+  // The agent's answer to run N is the question the user's next message answers.
+  const clarifications = runs.flatMap((run, index) => {
+    const answer = runs[index + 1]?.input;
+    const isLast = index === runs.length - 1;
+    if (run.status !== "succeeded") return [];
+    if (answer === undefined && !(isLast && pending)) return [];
+    return [{ question: run.output ?? "", answer }];
+  });
+  return (
+    <li className={cn("space-y-3", ITEM)} aria-label="Conversation">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <Badge tone="info">Conversation</Badge>
+        <Badge tone={failed ? "fail" : pending ? "warn" : "ok"}>
+          <Dot />
+          {failed ? "Failed" : pending ? "Waiting for reply" : "Succeeded"}
+        </Badge>
+        <span className="font-mono text-xs text-muted">
+          {runs.length} messages
+        </span>
+        <time
+          dateTime={latest.createdAt}
+          className="ml-auto text-xs text-muted"
+        >
+          {formatDateTime(latest.createdAt)}
+        </time>
+      </div>
+
+      <div className="space-y-3 rounded-md border border-line bg-paper/40 p-3 text-sm">
+        <div className="space-y-1">
+          <p className="font-mono text-[0.6875rem] tracking-wide text-muted">
+            OBJECTIVE
+          </p>
+          <Markdown>{first.input}</Markdown>
+        </div>
+
+        {failed ? (
+          <div className="space-y-1">
+            <p className="font-mono text-[0.6875rem] tracking-wide text-tag-fail">
+              ERROR
+            </p>
+            <p className="text-tag-fail">{latest.error ?? "The run failed."}</p>
+          </div>
+        ) : !pending ? (
+          <div className="space-y-1">
+            <p className="font-mono text-[0.6875rem] tracking-wide text-muted">
+              FINAL ANSWER
+            </p>
+            <Markdown>{latest.output || "(empty response)"}</Markdown>
+          </div>
+        ) : null}
+
+        {clarifications.length > 0 ? (
+          <div className="space-y-2">
+            <p className="font-mono text-[0.6875rem] tracking-wide text-muted">
+              CLARIFICATIONS
+            </p>
+            <ol className="list-decimal space-y-3 pl-5">
+              {clarifications.map((item, index) => (
+                <li key={index} className="space-y-1">
+                  <div className="flex gap-2">
+                    <span className="font-semibold">Q:</span>
+                    <Markdown className="flex-1">{item.question}</Markdown>
+                  </div>
+                  <div className="flex gap-2">
+                    <span className="font-semibold">A:</span>
+                    {item.answer === undefined ? (
+                      <span className="text-muted">(pending)</span>
+                    ) : (
+                      <Markdown className="flex-1">{item.answer}</Markdown>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+        ) : null}
+      </div>
+
+      <details className="text-sm">
+        <summary className="cursor-pointer font-mono text-xs text-muted">
+          Messages · {runs.length}
+        </summary>
+        <ol className="mt-3 space-y-4 border-l-2 border-line pl-4">
+          {runs.map((run) => (
+            <li key={run.id}>
+              <RunEntry run={run} />
+            </li>
+          ))}
+        </ol>
+      </details>
     </li>
   );
+}
+
+type HistoryEntry = AgentRun | AgentRun[];
+
+/** Groups runs sharing a conversation id; the list stays newest first. */
+export function groupRuns(runs: AgentRun[]): HistoryEntry[] {
+  const groups = new Map<string, AgentRun[]>();
+  for (const run of runs) {
+    if (!run.conversationId) continue;
+    groups.set(run.conversationId, [
+      run,
+      ...(groups.get(run.conversationId) ?? []),
+    ]);
+  }
+  const placed = new Set<string>();
+  const entries: HistoryEntry[] = [];
+  for (const run of runs) {
+    const id = run.conversationId;
+    const group = id ? groups.get(id) : undefined;
+    if (!id || !group || group.length < 2) {
+      entries.push(run);
+    } else if (!placed.has(id)) {
+      placed.add(id);
+      entries.push(group);
+    }
+  }
+  return entries;
 }
 
 export function RunHistory({ agentId }: { agentId: string }) {
@@ -217,9 +347,15 @@ export function RunHistory({ agentId }: { agentId: string }) {
       ) : (
         <>
           <ul className="overflow-hidden rounded-md border border-line bg-surface">
-            {data.map((run) => (
-              <RunItem key={run.id} run={run} />
-            ))}
+            {groupRuns(data).map((entry) =>
+              Array.isArray(entry) ? (
+                <ConversationItem key={entry[0]?.conversationId} runs={entry} />
+              ) : (
+                <li key={entry.id} className={ITEM}>
+                  <RunEntry run={entry} />
+                </li>
+              ),
+            )}
           </ul>
           <p className="text-xs text-muted">
             Showing {data.length} most recent{" "}

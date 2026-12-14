@@ -258,6 +258,7 @@ export class AgentsService {
         record,
         parsed.data.input,
         parsed.data.history ?? [],
+        parsed.data.conversationId,
       );
       return { output };
     } catch {

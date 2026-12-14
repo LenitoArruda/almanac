@@ -6,6 +6,7 @@ import { FieldError, Hint, Label, Textarea } from "@/components/ui/field";
 import { useRunAgent } from "@/hooks/agents";
 import { ApiError } from "@/lib/api/client";
 import type { Agent, ConversationTurn } from "@/lib/api/types";
+import { needsReply, newConversationId } from "@/lib/format";
 
 function runErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -45,10 +46,15 @@ export function AgentRunPanel({ agent }: { agent: Agent }) {
   const [inputError, setInputError] = useState<string | undefined>();
   // The conversation lives in the browser; each run sends the earlier turns.
   const [turns, setTurns] = useState<ConversationTurn[]>([]);
+  const [conversationId, setConversationId] = useState(newConversationId);
+  // Lets the user keep talking after an answer that did not ask anything.
+  const [forceReply, setForceReply] = useState(false);
   const mutation = useRunAgent(agent.id);
   const fieldId = useId();
   const active = agent.status === "active";
-  const replying = turns.length > 0;
+  const lastAnswer = turns.at(-1)?.content ?? "";
+  // The reply box appears only when the agent asked something (or the user opted in).
+  const replying = turns.length > 0 && (forceReply || needsReply(lastAnswer));
 
   function submit() {
     if (mutation.isPending || !active) return;
@@ -62,23 +68,31 @@ export function AgentRunPanel({ agent }: { agent: Agent }) {
     }
     setInputError(undefined);
     const input = prompt;
-    const history = turns.slice(-MAX_HISTORY_TURNS);
+    // Without a pending question, a new prompt starts a fresh conversation.
+    const continuing = replying;
+    const history = continuing ? turns.slice(-MAX_HISTORY_TURNS) : [];
+    const id = continuing ? conversationId : newConversationId();
     setPrompt("");
     mutation.mutate(
-      { input, history },
+      { input, history, conversationId: id },
       {
-        onSuccess: (data) =>
+        onSuccess: (data) => {
+          setConversationId(id);
+          setForceReply(false);
           setTurns((current) => [
-            ...current,
+            ...(continuing ? current : []),
             { role: "user", content: input },
             { role: "assistant", content: data.output },
-          ]),
+          ]);
+        },
       },
     );
   }
 
   function restart() {
     setTurns([]);
+    setConversationId(newConversationId());
+    setForceReply(false);
     setPrompt("");
     setInputError(undefined);
     mutation.reset();
@@ -111,12 +125,23 @@ export function AgentRunPanel({ agent }: { agent: Agent }) {
         ) : null}
       </div>
 
-      {replying ? (
+      {turns.length > 0 ? (
         <div className="space-y-3" aria-label="Conversation">
           {turns.map((turn, index) => (
             <Turn key={index} turn={turn} />
           ))}
         </div>
+      ) : null}
+
+      {turns.length > 0 && !replying ? (
+        <Button
+          type="button"
+          variant="ghost"
+          className="min-h-8 px-2.5"
+          onClick={() => setForceReply(true)}
+        >
+          Continue this conversation
+        </Button>
       ) : null}
 
       <Textarea

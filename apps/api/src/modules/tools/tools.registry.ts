@@ -1,7 +1,17 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { runCommand, runCommandInputSchema } from './command.tool.js';
+import {
+  memoryForget,
+  memoryKeyInputSchema,
+  memoryRecall,
+  memorySave,
+  memorySaveInputSchema,
+  memorySoftSave,
+  memorySoftSaveInputSchema,
+} from './memory.tool.js';
 import { openaiInputSchema, runOpenai } from './openai.tool.js';
+import type { ToolContext } from './tool-context.js';
 import { getTemperature, getTemperatureInputSchema } from './weather.tool.js';
 import { webSearch, webSearchInputSchema } from './web-search.tool.js';
 
@@ -17,7 +27,7 @@ type ToolDefinition = {
   name: string;
   description: string;
   inputSchema: z.ZodObject<z.ZodRawShape>;
-  execute: (input: never) => Promise<unknown>;
+  execute: (input: never, context?: ToolContext) => Promise<unknown>;
 };
 
 /** Every tool the platform offers. Agents opt in to a subset by id. */
@@ -28,7 +38,8 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
     description:
       'Returns the current air temperature (°C) for a place, given its latitude and longitude. Data from Open-Meteo.',
     inputSchema: getTemperatureInputSchema,
-    execute: getTemperature as ToolDefinition['execute'],
+    execute: ((input: never) =>
+      getTemperature(input)) as ToolDefinition['execute'],
   },
   {
     id: 'run_command',
@@ -53,6 +64,38 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
       'Delegates a question or task to an OpenAI model (single call, no file or shell access) and returns its answer. Slower and costlier than answering directly.',
     inputSchema: openaiInputSchema,
     execute: ((input: never) => runOpenai(input)) as ToolDefinition['execute'],
+  },
+  {
+    id: 'memory.save',
+    name: 'memory.save',
+    description:
+      'Persist a long-term hard memory fact for this agent (key/value). Use for preferences, decisions, and facts that should survive across runs. Upserts by key; fails if the agent already has 100 distinct keys.',
+    inputSchema: memorySaveInputSchema,
+    execute: memorySave as ToolDefinition['execute'],
+  },
+  {
+    id: 'memory.forget',
+    name: 'memory.forget',
+    description:
+      'Delete a long-term hard memory fact by key for this agent. Idempotent if missing.',
+    inputSchema: memoryKeyInputSchema,
+    execute: memoryForget as ToolDefinition['execute'],
+  },
+  {
+    id: 'memory.recall',
+    name: 'memory.recall',
+    description:
+      'Look up a long-term hard memory by exact key when it may not be in the injected top facts.',
+    inputSchema: memoryKeyInputSchema,
+    execute: memoryRecall as ToolDefinition['execute'],
+  },
+  {
+    id: 'memory.soft.save',
+    name: 'memory.soft.save',
+    description:
+      'Write a short-term soft memory note for the current run only (key/value). Use as a scratchpad during the run; it does not carry to later runs.',
+    inputSchema: memorySoftSaveInputSchema,
+    execute: memorySoftSave as ToolDefinition['execute'],
   },
 ];
 
@@ -121,20 +164,25 @@ export function validateToolCall(
 
 /**
  * Executes an enabled tool outside any model runtime. Throws when the tool is
- * not enabled or the arguments do not match its schema.
+ * not enabled or the arguments do not match its schema. Tools that need to
+ * know the calling agent (memory) read it from `context`.
  */
 export async function executeTool(
   ids: string[],
   id: string,
   args: unknown,
+  context?: ToolContext,
 ): Promise<unknown> {
   const check = validateToolCall(ids, id, args);
   if (!check.ok) throw new Error(check.reason);
   const definition = TOOL_DEFINITIONS.find((tool) => tool.id === id);
   if (!definition) throw new Error(`Unknown tool "${id}"`);
-  return (definition.execute as (input: unknown) => Promise<unknown>)(
-    check.args,
-  );
+  return (
+    definition.execute as (
+      input: unknown,
+      context?: ToolContext,
+    ) => Promise<unknown>
+  )(check.args, context);
 }
 
 /** Builds the Mastra tools for the enabled ids (unknown ids are ignored). */

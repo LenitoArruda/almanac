@@ -25,6 +25,7 @@ Estado atual:
 - ✅ Tools `run_command` (allowlist, sem shell), `web_search` (fetch em google.com; hoje bloqueado pelo Google) e `openai` (specs 006–008, verificação real pendente)
 - ✅ Trigger `agent`: ao fim de um run bem-sucedido, executa outro agente ativo; limite de profundidade `AGENT_CHAIN_MAX_DEPTH` (spec 005)
 - ✅ Loop do agente controlado pela plataforma (Perceber → Raciocinar → Agir → Observar → Iterar) com estado, objetivo e transições registradas no histórico de runs (spec 009); a Mastra é usada só como cliente do modelo
+- ✅ Memória dos agentes como tools (spec 012): longo prazo (fatos chave/valor persistidos por agente, até 100 chaves: `memory.save`, `memory.forget`, `memory.recall`) e curto prazo (notas só do run: `memory.soft.save`); os fatos principais são injetados na percepção do loop e a consulta somente leitura é `GET /agents/:id/memory`. Só no modo loop
 - ⏳ Verificação de agente e streaming
 
 ---
@@ -59,7 +60,9 @@ apps/api/
 │   ├── 004_add_agent_tools.sql
 │   ├── 005_add_agent_run_loop.sql
 │   ├── 006_add_agent_run_origin.sql
-│   └── 007_add_agent_execution_mode.sql
+│   ├── 007_add_agent_execution_mode.sql
+│   ├── 008_add_agent_run_conversation.sql
+│   └── 009_create_agent_memory.sql
 ├── scripts/
 │   └── migrate.mjs
 ├── src/
@@ -81,6 +84,9 @@ apps/api/
 │           ├── agent-runs.controller.ts
 │           ├── agent-trigger.service.ts
 │           ├── agent-runtime.service.ts
+│           ├── agent-memory.repository.ts
+│           ├── agent-memory.service.ts
+│           ├── agent-memory.controller.ts
 │           ├── agent-loop.ts
 │           ├── agent.schema.ts
 │           └── agent.types.ts
@@ -177,21 +183,22 @@ Variáveis de ambiente relevantes:
 
 ## 7. Decisões arquiteturais
 
-| Decisão                                                        | Motivo                                                               | Estado      |
-| -------------------------------------------------------------- | -------------------------------------------------------------------- | ----------- |
-| Monorepo com Turborepo + Bun                                   | Compartilhar código, cache e execução                                | ✅          |
-| API separada em NestJS 12 (ESM)                                | Isolar regras de negócio do frontend                                 | ✅          |
-| Web em React + Vite                                            | Interface leve e rápida para operação do produto                     | ⏳          |
-| TypeScript strict em todos os apps                             | Segurança de tipos no monorepo                                       | ✅          |
-| ESLint compartilhado em pacote                                 | Padronização de lint entre workspaces                                | ✅          |
-| PostgreSQL como fonte de verdade                               | Persistência relacional simples para CRUD                            | ✅          |
-| `pg` + SQL migration simples                                   | Menor complexidade para v1; sem ORM pesado                           | ✅          |
-| Mastra (`@mastra/core`) como runtime mínimo                    | Reaproveitar runtime de agente sem acoplar CRUD ao Mastra            | ✅          |
-| Loop do agente na plataforma (Mastra só gera, sem tools)       | Controle de etapas, limites e estado observável (spec 009)           | ✅          |
-| `@nestjs/schedule` para cron                                   | Pacote first-party Nest para agendamento                             | ✅          |
-| Observabilidade com `@nestjs/observe`                          | Traces, logs e métricas no scaffold da API                           | ✅ opcional |
-| Web em Vite + React Router + TanStack Query + RHF/zod          | SPA sem SSR; server state, rotas e formulários com libs consolidadas | ✅          |
-| shadcn/ui sobre Tailwind v4 com tokens próprios (claro/escuro) | Direção visual "field guide"; tema escuro por variáveis CSS          | ✅          |
+| Decisão                                                                                        | Motivo                                                                                           | Estado      |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------- |
+| Monorepo com Turborepo + Bun                                                                   | Compartilhar código, cache e execução                                                            | ✅          |
+| API separada em NestJS 12 (ESM)                                                                | Isolar regras de negócio do frontend                                                             | ✅          |
+| Web em React + Vite                                                                            | Interface leve e rápida para operação do produto                                                 | ⏳          |
+| TypeScript strict em todos os apps                                                             | Segurança de tipos no monorepo                                                                   | ✅          |
+| ESLint compartilhado em pacote                                                                 | Padronização de lint entre workspaces                                                            | ✅          |
+| PostgreSQL como fonte de verdade                                                               | Persistência relacional simples para CRUD                                                        | ✅          |
+| `pg` + SQL migration simples                                                                   | Menor complexidade para v1; sem ORM pesado                                                       | ✅          |
+| Mastra (`@mastra/core`) como runtime mínimo                                                    | Reaproveitar runtime de agente sem acoplar CRUD ao Mastra                                        | ✅          |
+| Loop do agente na plataforma (Mastra só gera, sem tools)                                       | Controle de etapas, limites e estado observável (spec 009)                                       | ✅          |
+| Memória por tools com contexto por run (fatos em tabela própria; notas em memória do processo) | Agente decide o que lembrar; isolamento por agente e descarte das notas ao fim do run (spec 012) | ✅          |
+| `@nestjs/schedule` para cron                                                                   | Pacote first-party Nest para agendamento                                                         | ✅          |
+| Observabilidade com `@nestjs/observe`                                                          | Traces, logs e métricas no scaffold da API                                                       | ✅ opcional |
+| Web em Vite + React Router + TanStack Query + RHF/zod                                          | SPA sem SSR; server state, rotas e formulários com libs consolidadas                             | ✅          |
+| shadcn/ui sobre Tailwind v4 com tokens próprios (claro/escuro)                                 | Direção visual "field guide"; tema escuro por variáveis CSS                                      | ✅          |
 
 ---
 

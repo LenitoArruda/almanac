@@ -18,6 +18,7 @@ function makeRun(overrides: Partial<AgentRun> = {}): AgentRun {
     durationMs: 1250,
     originAgentId: null,
     originAgentName: null,
+    conversationId: null,
     createdAt: "2026-12-09T10:00:00.000Z",
     objective: null,
     state: null,
@@ -42,6 +43,85 @@ function serve(
 }
 
 describe("run history", () => {
+  it("shows a conversation as one entry with objective, clarifications and final answer", async () => {
+    const conversationId = "55555555-5555-4555-8555-555555555555";
+    const agent = serve([
+      makeRun({
+        id: "3",
+        input: "alone",
+        output: "solo",
+        createdAt: "2026-12-09T12:00:00.000Z",
+      }),
+      makeRun({
+        id: "2",
+        conversationId,
+        input: "stability",
+        output: "Decided: remote work.",
+        createdAt: "2026-12-09T11:00:00.000Z",
+      }),
+      makeRun({
+        id: "1",
+        conversationId,
+        input: "I need a career decision",
+        output: "What do you value most?",
+        createdAt: "2026-12-09T10:00:00.000Z",
+      }),
+    ]);
+    renderApp(`/agents/${agent.id}`);
+    const conversation = await screen.findByRole("listitem", {
+      name: "Conversation",
+    });
+    expect(within(conversation).getByText("2 messages")).toBeInTheDocument();
+    expect(within(conversation).getByText("OBJECTIVE")).toBeInTheDocument();
+    expect(
+      within(conversation).getAllByText("I need a career decision").length,
+    ).toBeGreaterThan(0);
+    expect(
+      within(conversation).getByText("CLARIFICATIONS"),
+    ).toBeInTheDocument();
+    expect(
+      within(conversation).getAllByText("What do you value most?").length,
+    ).toBeGreaterThan(0);
+    expect(
+      within(conversation).getAllByText("stability").length,
+    ).toBeGreaterThan(0);
+    expect(within(conversation).getByText("FINAL ANSWER")).toBeInTheDocument();
+    // The standalone run stays its own entry.
+    expect(
+      screen.getAllByRole("listitem", { name: "Conversation" }),
+    ).toHaveLength(1);
+    expect(screen.getByText("solo")).toBeInTheDocument();
+  });
+
+  it("marks a conversation waiting for the user's reply with a pending answer", async () => {
+    const conversationId = "55555555-5555-4555-8555-555555555555";
+    const agent = serve([
+      makeRun({
+        id: "2",
+        conversationId,
+        input: "stability",
+        output: "And which sector?",
+        createdAt: "2026-12-09T11:00:00.000Z",
+      }),
+      makeRun({
+        id: "1",
+        conversationId,
+        input: "career",
+        output: "What do you value?",
+        createdAt: "2026-12-09T10:00:00.000Z",
+      }),
+    ]);
+    renderApp(`/agents/${agent.id}`);
+    const conversation = await screen.findByRole("listitem", {
+      name: "Conversation",
+    });
+    expect(
+      within(conversation).getByText("Waiting for reply"),
+    ).toBeInTheDocument();
+    expect(within(conversation).getByText("(pending)")).toBeInTheDocument();
+    expect(within(conversation).queryByText("FINAL ANSWER")).toBeNull();
+  });
+
   it("renders input and output as Markdown with bold headings and code boxes", async () => {
     const agent = serve([
       makeRun({

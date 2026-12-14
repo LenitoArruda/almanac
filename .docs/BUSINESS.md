@@ -24,6 +24,7 @@ Oferecer uma plataforma única para gerenciar agentes privados/customizados, com
 - ✅ Tools para agentes: listagem de todas as tools e habilitação por agente; primeira tool de temperatura (spec 004)
 - ✅ Console web para operar o ciclo de vida (criar, consultar, editar, remover, triggers e teste de webhook — spec 002)
 - ✅ Loop de execução com estado, objetivo e transições visíveis no histórico de runs (spec 009)
+- ✅ Memória dos agentes como tools: fatos de longo prazo persistidos por agente e notas de curto prazo do run, habilitáveis por agente no modo loop, com seção Memory somente leitura no console (spec 012)
 - ⏳ Execução de agente (disparo mínimo por trigger webhook/cron implementado; contrato completo pendente)
 - ⏳ Verificação de agente (critério a definir em spec)
 

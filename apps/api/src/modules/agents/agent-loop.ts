@@ -90,6 +90,8 @@ export type LoopDeps = {
   onChange: (snapshot: LoopSnapshot) => Promise<void> | void;
   /** Formats values stored in history (masking and truncation). */
   clip: (value: unknown) => string;
+  /** Masks and bounds tool arguments before they are stored in the timeline. */
+  sanitizeArgs?: (args: unknown) => unknown;
 };
 
 export type LoopOutcome =
@@ -137,6 +139,9 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
       // Persistence is best-effort and must never break the run.
     }
   };
+
+  const storedArgs = (args: unknown): unknown =>
+    deps.sanitizeArgs ? deps.sanitizeArgs(args) : args;
 
   const timeExceeded = () => deps.now() - startedAt > deps.maxDurationMs;
 
@@ -186,7 +191,7 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
         if (outcome) return outcome;
 
         await move('acting', 'model chose a tool', {
-          action: { tool: decision.tool, args: decision.args },
+          action: { tool: decision.tool, args: storedArgs(decision.args) },
         });
         let result: string;
         try {
@@ -203,7 +208,7 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
           result,
         });
         await move('observing', 'action completed', {
-          action: { tool: decision.tool, args: decision.args },
+          action: { tool: decision.tool, args: storedArgs(decision.args) },
           observation: result,
         });
         await move('iterating', 'observation recorded');

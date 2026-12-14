@@ -61,19 +61,33 @@ describe("run panel", () => {
     );
     await user.click(screen.getByRole("button", { name: "Run agent" }));
     expect(await screen.findByText("SELECT * FROM users;")).toBeInTheDocument();
-    expect(body).toEqual({ input: "list users" });
-    // The prompt box is cleared as soon as the prompt is sent and becomes a reply box.
-    expect(screen.getByLabelText("Reply to the agent")).toHaveValue("");
+    expect(body).toEqual({
+      input: "list users",
+      conversationId: expect.any(String),
+    });
+    // The prompt box is cleared as soon as the prompt is sent; the answer asked
+    // nothing, so it stays the main box (no reply box).
+    expect(screen.getByLabelText("Ask the agent something")).toHaveValue("");
+    expect(screen.queryByLabelText("Reply to the agent")).toBeNull();
   });
 
-  it("continues the conversation by sending earlier turns, and can start over", async () => {
+  it("shows the reply box only when the agent asks something and keeps one conversation id", async () => {
     const agent = serve(makeAgent({ status: "active" }));
-    const bodies: unknown[] = [];
+    const bodies: {
+      input: string;
+      history?: unknown;
+      conversationId: string;
+    }[] = [];
     server.use(
       http.post(`${API}/agents/${agent.id}/run`, async ({ request }) => {
-        const body = (await request.json()) as { input: string };
+        const body = (await request.json()) as (typeof bodies)[number];
         bodies.push(body);
-        return HttpResponse.json({ output: `answer to ${body.input}` });
+        return HttpResponse.json({
+          output:
+            body.input === "second"
+              ? "All done."
+              : `Tell me more about ${body.input}?`,
+        });
       }),
     );
     const { user } = renderApp(`/agents/${agent.id}`);
@@ -82,28 +96,60 @@ describe("run panel", () => {
       "first",
     );
     await user.click(screen.getByRole("button", { name: "Run agent" }));
-    expect(await screen.findByText("answer to first")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Tell me more about first?"),
+    ).toBeInTheDocument();
 
+    // The agent asked a question: a reply box appears.
     await user.type(screen.getByLabelText("Reply to the agent"), "second");
     await user.click(screen.getByRole("button", { name: "Send reply" }));
-    expect(await screen.findByText("answer to second")).toBeInTheDocument();
+    expect(await screen.findByText("All done.")).toBeInTheDocument();
 
-    expect(bodies).toEqual([
-      { input: "first" },
-      {
-        input: "second",
-        history: [
-          { role: "user", content: "first" },
-          { role: "assistant", content: "answer to first" },
-        ],
-      },
-    ]);
-    // Both exchanges stay visible in the thread.
-    expect(screen.getByText("answer to first")).toBeInTheDocument();
+    expect(bodies[1]).toEqual({
+      input: "second",
+      conversationId: bodies[0]?.conversationId,
+      history: [
+        { role: "user", content: "first" },
+        { role: "assistant", content: "Tell me more about first?" },
+      ],
+    });
+    // Both exchanges stay visible, and nothing was asked this time.
+    expect(screen.getByText("Tell me more about first?")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Reply to the agent")).toBeNull();
+
+    // A new prompt now starts a fresh conversation (no history, new id).
+    await user.type(screen.getByLabelText("Ask the agent something"), "third");
+    await user.click(screen.getByRole("button", { name: "Run agent" }));
+    expect(
+      await screen.findByText("Tell me more about third?"),
+    ).toBeInTheDocument();
+    expect(bodies[2]?.history).toBeUndefined();
+    expect(bodies[2]?.conversationId).not.toBe(bodies[0]?.conversationId);
+    expect(screen.queryByText("All done.")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "New conversation" }));
-    expect(screen.queryByText("answer to first")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Ask the agent something")).toHaveValue("");
+    expect(
+      screen.queryByText("Tell me more about third?"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("lets the user continue after an answer without a question", async () => {
+    const agent = serve(makeAgent({ status: "active" }));
+    server.use(
+      http.post(`${API}/agents/${agent.id}/run`, () =>
+        HttpResponse.json({ output: "Done." }),
+      ),
+    );
+    const { user } = renderApp(`/agents/${agent.id}`);
+    await user.type(
+      await screen.findByLabelText("Ask the agent something"),
+      "go",
+    );
+    await user.click(screen.getByRole("button", { name: "Run agent" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Continue this conversation" }),
+    );
+    expect(screen.getByLabelText("Reply to the agent")).toBeInTheDocument();
   });
 
   it("clears the Run output when switching to another agent", async () => {

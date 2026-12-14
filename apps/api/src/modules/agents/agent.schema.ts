@@ -102,6 +102,8 @@ export const runAgentSchema = z
     input: z.string().trim().min(1).max(20000),
     // Earlier turns of the conversation; the server keeps no conversation state.
     history: z.array(conversationTurnSchema).max(40).optional(),
+    // Groups the runs of one conversation in the run history.
+    conversationId: z.uuid().optional(),
   })
   .strict();
 

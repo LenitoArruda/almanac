@@ -47,3 +47,19 @@ export function webhookUrl(token: string): string {
 export function maskedWebhookUrl(): string {
   return `${getApiUrl()}/webhooks/agents/${"•".repeat(16)}`;
 }
+
+/**
+ * Whether an agent answer expects a human reply: its last paragraph contains a
+ * question mark (code blocks ignored). Wrongly showing the reply box is harmless;
+ * missing a question would split one conversation in the history.
+ */
+export function needsReply(text: string): boolean {
+  const withoutCode = text.replace(/```[\s\S]*?```/g, "").trim();
+  const lastParagraph = withoutCode.split(/\n\s*\n/).at(-1) ?? "";
+  return lastParagraph.includes("?");
+}
+
+/** New id for a conversation, used to group its runs in the history. */
+export function newConversationId(): string {
+  return globalThis.crypto.randomUUID();
+}

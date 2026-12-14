@@ -31,3 +31,4 @@ Uma spec está pronta para implementação quando:
 - [`009-agent-loop-and-state.md`](./009-agent-loop-and-state.md) — Loop do agente fora da Mastra (Perceber → Raciocinar → Agir → Observar → Iterar) com estado atual, objetivo e transições registradas. `done`
 - [`010-agent-execution-mode.md`](./010-agent-execution-mode.md) — Modo de execução (single shot ou loop) com máximo de iterações por agente e run history em Markdown. `done`
 - [`011-run-conversation.md`](./011-run-conversation.md) — Continuar a conversa com o agente no painel Run (caixa Reply com histórico enviado a cada run). `done`
+- [`012-agent-memory.md`](./012-agent-memory.md) — Memória dos agentes como tools: longo prazo (fatos chave/valor persistidos: `memory.save`, `memory.forget`, `memory.recall`) e curto prazo (notas do run: `memory.soft.save`), habilitáveis por agente no modo loop. `done`

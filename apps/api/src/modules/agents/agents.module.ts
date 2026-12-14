@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ToolsController } from '../tools/tools.controller.js';
+import { AgentMemoryController } from './agent-memory.controller.js';
+import { AgentMemoryRepository } from './agent-memory.repository.js';
+import { AgentMemoryService } from './agent-memory.service.js';
 import { AgentsController } from './agents.controller.js';
 import { AgentWebhooksController } from './agent-webhooks.controller.js';
 import { AgentRunsController } from './agent-runs.controller.js';
@@ -15,12 +18,15 @@ import { AgentTriggerService } from './agent-trigger.service.js';
   controllers: [
     AgentsController,
     AgentRunsController,
+    AgentMemoryController,
     AgentWebhooksController,
     ToolsController,
   ],
   providers: [
     AgentsRepository,
     AgentRunsRepository,
+    AgentMemoryRepository,
+    AgentMemoryService,
     AgentsService,
     AgentRuntimeService,
     AgentTriggerService,

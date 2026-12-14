@@ -233,6 +233,7 @@ describe('AgentsService', () => {
         record,
         'give me sql',
         [],
+        undefined,
       );
     });
 
@@ -555,7 +556,12 @@ describe('Conversation history (spec 011)', () => {
       { role: 'assistant', content: 'hello' },
     ];
     await service.run(record.id, { input: 'and now?', history });
-    expect(runtime.run).toHaveBeenCalledWith(record, 'and now?', history);
+    expect(runtime.run).toHaveBeenCalledWith(
+      record,
+      'and now?',
+      history,
+      undefined,
+    );
   });
 
   it('rejects malformed history (CA2)', async () => {
@@ -571,5 +577,16 @@ describe('Conversation history (spec 011)', () => {
       ).rejects.toBeInstanceOf(BadRequestException);
     }
     expect(runtime.run).not.toHaveBeenCalled();
+  });
+
+  it('forwards the conversation id and rejects a malformed one (CA6)', async () => {
+    const record = active();
+    const { runtime, service } = build(record);
+    const conversationId = '55555555-5555-4555-8555-555555555555';
+    await service.run(record.id, { input: 'x', conversationId });
+    expect(runtime.run).toHaveBeenCalledWith(record, 'x', [], conversationId);
+    await expect(
+      service.run(record.id, { input: 'x', conversationId: 'nope' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });

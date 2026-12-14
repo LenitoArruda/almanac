@@ -4,6 +4,7 @@ import type {
   AgentRun,
   ConversationTurn,
   CreateAgentPayload,
+  MemoryFact,
   RunResult,
   ToolSummary,
   UpdateAgentPayload,
@@ -25,14 +26,19 @@ export const runAgent = (
   id: string,
   input: string,
   history: ConversationTurn[] = [],
+  conversationId?: string,
 ) =>
   apiRequest<RunResult>("POST", `/agents/${encodeURIComponent(id)}/run`, {
     input,
     ...(history.length > 0 ? { history } : {}),
+    ...(conversationId ? { conversationId } : {}),
   });
 
 export const listAgentRuns = (id: string) =>
   apiRequest<AgentRun[]>("GET", `/agents/${encodeURIComponent(id)}/runs`);
+
+export const listAgentMemory = (id: string) =>
+  apiRequest<MemoryFact[]>("GET", `/agents/${encodeURIComponent(id)}/memory`);
 
 export const listTools = () => apiRequest<ToolSummary[]>("GET", "/tools");
 

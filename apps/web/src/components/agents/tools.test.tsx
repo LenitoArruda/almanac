@@ -9,7 +9,7 @@ import {
 } from "@/lib/agent-form";
 import { makeAgent } from "@/test/factories";
 import { renderApp } from "@/test/render";
-import { API, server } from "@/test/server";
+import { API, server, TEST_TOOL } from "@/test/server";
 
 describe("tools in the form payloads", () => {
   it("includes tools on create only when some are enabled", () => {
@@ -118,5 +118,46 @@ describe("tools in the UI", () => {
     expect(
       await screen.findByText(/Tools could not be loaded/),
     ).toBeInTheDocument();
+  });
+
+  it("lists the four memory tools and patches only the tools when one is enabled (spec 012, CA22)", async () => {
+    const memoryTools = [
+      ["memory.save", "Persist a long-term hard memory fact for this agent"],
+      ["memory.forget", "Delete a long-term hard memory fact by key"],
+      ["memory.recall", "Look up a long-term hard memory by exact key"],
+      ["memory.soft.save", "Write a short-term soft memory note"],
+    ].map(([id, description]) => ({
+      id,
+      name: id,
+      description,
+      parameters: [{ name: "key", type: "string", description: "Key" }],
+    }));
+    const agent = makeAgent({ tools: [] });
+    let body: unknown;
+    server.use(
+      http.get(`${API}/tools`, () =>
+        HttpResponse.json([TEST_TOOL, ...memoryTools]),
+      ),
+      http.get(`${API}/agents`, () => HttpResponse.json([agent])),
+      http.get(`${API}/agents/${agent.id}`, () => HttpResponse.json(agent)),
+      http.patch(`${API}/agents/${agent.id}`, async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({ ...agent, tools: ["memory.recall"] });
+      }),
+    );
+    const { user } = renderApp(`/agents/${agent.id}/edit`);
+    for (const [id, description] of [
+      ["memory.save", /long-term hard memory fact for this agent/],
+      ["memory.forget", /Delete a long-term/],
+      ["memory.recall", /exact key/],
+      ["memory.soft.save", /short-term soft memory note/],
+    ] as const) {
+      const box = await screen.findByRole("checkbox", { name: id });
+      expect(box).not.toBeChecked();
+      expect(screen.getByText(description)).toBeInTheDocument();
+    }
+    await user.click(screen.getByRole("checkbox", { name: "memory.recall" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(body).toEqual({ tools: ["memory.recall"] }));
   });
 });

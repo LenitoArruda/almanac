@@ -8,6 +8,7 @@ import {
   createAgent,
   deleteAgent,
   getAgent,
+  listAgentMemory,
   listAgentRuns,
   listAgents,
   listTools,
@@ -28,6 +29,7 @@ export const agentKeys = {
   list: () => ["agents", "list"] as const,
   detail: (id: string) => ["agents", "detail", id] as const,
   runs: (id: string) => ["agents", "runs", id] as const,
+  memory: (id: string) => ["agents", "memory", id] as const,
 };
 
 export function createQueryClient() {
@@ -105,16 +107,26 @@ export function useAgentRuns(id: string) {
   });
 }
 
+export function useAgentMemory(id: string) {
+  return useQuery({
+    queryKey: agentKeys.memory(id),
+    queryFn: () => listAgentMemory(id),
+    staleTime: 0,
+  });
+}
+
 export function useRunAgent(id: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({
       input,
       history,
+      conversationId,
     }: {
       input: string;
       history?: ConversationTurn[];
-    }) => runAgent(id, input, history),
+      conversationId?: string;
+    }) => runAgent(id, input, history, conversationId),
     // Both successes and failures are recorded in the history.
     onSettled: () => client.invalidateQueries({ queryKey: agentKeys.runs(id) }),
   });
