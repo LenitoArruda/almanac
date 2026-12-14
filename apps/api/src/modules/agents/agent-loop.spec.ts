@@ -237,3 +237,28 @@ describe('runAgentLoop', () => {
     });
   });
 });
+
+describe('cache marker on the timeline (spec 014, CA14)', () => {
+  it('records which layer served the model decision and the tool call', async () => {
+    const { deps } = setup(
+      [
+        { ...tool(), cache: 'redis' },
+        { kind: 'final', answer: 'ok', cache: 'postgres' },
+      ],
+      { takeActCache: () => 'postgres' },
+    );
+    const outcome = await runAgentLoop(deps);
+    const byState = (to: RunState) =>
+      outcome.snapshot.transitions.filter((t) => t.to === to);
+    expect(byState('acting')[0]?.cache).toBe('redis');
+    expect(byState('observing')[0]?.cache).toBe('postgres');
+    expect(byState('achieved')[0]?.cache).toBe('postgres');
+    expect(byState('reasoning')[0]?.cache).toBeUndefined();
+  });
+
+  it('leaves the marker out when the origin answered', async () => {
+    const { deps } = setup([{ kind: 'final', answer: 'ok' }]);
+    const outcome = await runAgentLoop(deps);
+    expect(outcome.snapshot.transitions.some((t) => 'cache' in t)).toBe(false);
+  });
+});

@@ -49,6 +49,14 @@ function Timeline({ transitions }: { transitions: RunTransition[] }) {
                 <strong>{STATE[t.to].label}</strong>
               </span>
               <span className="text-muted">{t.reason}</span>
+              {t.cache ? (
+                <Badge
+                  tone="info"
+                  title={`Served from the ${t.cache === "redis" ? "in-memory (Redis)" : "storage (PostgreSQL)"} cache`}
+                >
+                  Cache · {t.cache === "redis" ? "memory" : "storage"}
+                </Badge>
+              ) : null}
             </p>
             {t.action ? (
               <p className="font-mono text-xs break-words">

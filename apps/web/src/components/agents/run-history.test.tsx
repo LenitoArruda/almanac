@@ -237,6 +237,7 @@ describe("run history", () => {
             at: "2026-12-09T10:00:02.000Z",
             iteration: 1,
             observation: '{"temperature":25}',
+            cache: "postgres",
           },
         ],
       }),
@@ -249,6 +250,9 @@ describe("run history", () => {
       screen.getByText('Action: get_temperature({"latitude":1})'),
     ).toBeVisible();
     expect(screen.getByText('Observation: {"temperature":25}')).toBeVisible();
+    // Only the step served by the cache carries the marker (spec 014, CA14).
+    expect(screen.getAllByText("Cache · storage")).toHaveLength(1);
+    expect(screen.queryByText("Cache · memory")).not.toBeInTheDocument();
   });
 
   it("shows a running run as in progress and keeps old runs working", async () => {

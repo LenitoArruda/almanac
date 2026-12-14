@@ -3,6 +3,7 @@ import { createObserveModule } from '@nestjs/observe';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { DatabaseModule } from './modules/database/database.module.js';
+import { CacheModule } from './modules/cache/cache.module.js';
 import { AgentsModule } from './modules/agents/agents.module.js';
 import { RagModule } from './modules/rag/rag.module.js';
 
@@ -19,6 +20,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       serviceId: 'api',
     }),
     DatabaseModule,
+    CacheModule,
     AgentsModule,
     RagModule,
   ],

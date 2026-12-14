@@ -88,6 +88,8 @@ export type RunTransition = {
   iteration: number | null;
   action?: { tool: string; args: unknown };
   observation?: string;
+  /** Cache layer that served this step (spec 014); absent when the origin answered. */
+  cache?: "redis" | "postgres";
 };
 
 export type AgentRun = {

@@ -27,6 +27,7 @@ Estado atual:
 - ✅ Loop do agente controlado pela plataforma (Perceber → Raciocinar → Agir → Observar → Iterar) com estado, objetivo e transições registradas no histórico de runs (spec 009); a Mastra é usada só como cliente do modelo
 - ✅ Memória dos agentes como tools (spec 012): longo prazo (fatos chave/valor persistidos por agente, até 100 chaves: `memory.save`, `memory.forget`, `memory.recall`) e curto prazo (notas só do run: `memory.soft.save`); os fatos principais são injetados na percepção do loop e a consulta somente leitura é `GET /agents/:id/memory`. Só no modo loop
 - ✅ Ingestão de conhecimento em `/rag` (spec 013): banco vetorial Pinecone Local em Docker (`docker compose up -d`, em memória, sem manutenção desde 2026-10-07: os dados somem ao reiniciar), acessado por REST (`fetch`); embeddings OpenAI `text-embedding-3-small`. A lista de documentos vem do próprio banco (registro `doc:<id>` + trechos `chunk:<id>#<n>`), então nunca diverge dele. Endpoints: `POST /rag/texts`, `POST /rag/files`, `GET /rag/documents`, `DELETE /rag/documents/:id`. Opcional no boot Os agentes consultam o corpus pelas tools `rag.search` (busca semântica, top-k trechos) e `rag.list_sources` (só metadados), habilitáveis por agente no modo Loop.
+- ✅ Cache em duas camadas (spec 014): Redis (memória, TTL 1 h) e PostgreSQL (`cache_entries`, TTL 24 h) para a geração do modelo e para `rag.search` (embedding + Pinecone). Leitura Redis → PostgreSQL → origem; uma falha de camada vira miss e nunca derruba o run. Chave = hash do input completo + agente/modelo/temperatura/instruções (isolamento por agente); ingestão e remoção em `/rag` limpam o escopo `rag.search`. Endpoints `GET /cache/stats` e `DELETE /cache[?scope=llm|rag.search]`; o histórico do run marca as etapas servidas pelo cache. Desligável por `CACHE_ENABLED=false`
 - ⏳ Verificação de agente e streaming
 
 ---
@@ -63,7 +64,8 @@ apps/api/
 │   ├── 006_add_agent_run_origin.sql
 │   ├── 007_add_agent_execution_mode.sql
 │   ├── 008_add_agent_run_conversation.sql
-│   └── 009_create_agent_memory.sql
+│   ├── 009_create_agent_memory.sql
+│   └── 010_create_cache_entries.sql
 ├── scripts/
 │   └── migrate.mjs
 ├── src/
@@ -75,6 +77,7 @@ apps/api/
 │       ├── database/
 │       │   ├── database.constants.ts
 │       │   └── database.module.ts
+│       ├── cache/           # cache em duas camadas (Redis + PostgreSQL): serviço, camadas, controller /cache
 │       ├── rag/             # ingestão /rag: controller, service, vector-store (Pinecone), embeddings, extract, chunker
 │       └── agents/
 │           ├── agents.module.ts
@@ -118,6 +121,7 @@ apps/api/
 | Banco de dados     | PostgreSQL (`pg`)                                         | ✅            |
 | Agendamento        | `@nestjs/schedule` (cron)                                 | ✅            |
 | Runtime de agentes | `@mastra/core`                                            | ✅ (mínimo)   |
+| Cache              | Redis (`redis`) + PostgreSQL                              | ✅ (spec 014) |
 | Banco vetorial     | Pinecone Local (Docker, volátil) via REST                 | ✅ (spec 013) |
 | Embeddings         | OpenAI `text-embedding-3-small` via REST                  | ✅ (spec 013) |
 | Extração de texto  | `unpdf` (PDF), `mammoth` (.docx), `word-extractor` (.doc) | ✅ (spec 013) |

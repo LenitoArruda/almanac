@@ -1,4 +1,5 @@
 import { RagService } from '../rag/rag.service.js';
+import { CacheService } from '../cache/cache.service.js';
 import { Injectable, Logger } from '@nestjs/common';
 import { Agent } from '@mastra/core/agent';
 import { z } from 'zod';
@@ -23,6 +24,7 @@ import {
 import { maskSecrets } from './secrets.js';
 import {
   runAgentLoop,
+  type CacheLayerName,
   type LoopDecision,
   type LoopObservation,
   type LoopOutcome,
@@ -242,6 +244,7 @@ export class AgentRuntimeService {
     private readonly agentsRepository: AgentsRepository,
     private readonly memoryService: AgentMemoryService,
     private readonly ragService?: RagService,
+    private readonly cacheService?: CacheService,
   ) {}
 
   private get chainMaxDepth(): number {
@@ -275,6 +278,40 @@ export class AgentRuntimeService {
     });
   }
 
+  /**
+   * One model generation, served from the cache when the same input was already
+   * answered (spec 014). An empty reply is never cached.
+   */
+  private async generate(
+    agent: AgentRecord,
+    model: Agent,
+    mode: 'single_shot' | 'loop',
+    input: Parameters<Agent['generate']>[0],
+  ): Promise<{ text: string; cache?: CacheLayerName }> {
+    const call = async () => ({
+      text: (
+        await model.generate(input, {
+          modelSettings: { temperature: agent.temperature },
+        })
+      ).text,
+    });
+    if (!this.cacheService) return call();
+    const { value, source } = await this.cacheService.getOrCompute(
+      'llm',
+      {
+        agentId: agent.id,
+        model: agent.model,
+        temperature: agent.temperature,
+        instructions: agent.instructions,
+        mode,
+        input,
+      },
+      call,
+      { cacheable: (reply) => reply.text.trim().length > 0 },
+    );
+    return source === 'origin' ? value : { ...value, cache: source };
+  }
+
   /** Runs the platform loop, mirrors it in the run history and returns the final answer. */
   private async execute(
     agent: AgentRecord,
@@ -297,6 +334,22 @@ export class AgentRuntimeService {
     const runMemory = this.memoryService.forRun(agent.id);
     // With rag.* enabled the agent may only search the RAG (spec 013).
     const activeTools = effectiveToolIds(agent.tools);
+    // Cache layer that answered the last rag.search of this run (spec 014).
+    let actCache: CacheLayerName | undefined;
+    const ragService = this.ragService;
+    const rag = ragService
+      ? {
+          search: async (query: string, topK?: number) => {
+            const { hits, cache } = await ragService.searchWithSource(
+              query,
+              topK,
+            );
+            actCache = cache;
+            return hits;
+          },
+          listSources: () => ragService.listSources(),
+        }
+      : undefined;
 
     const outcome = await runAgentLoop({
       objective: prompt,
@@ -312,7 +365,10 @@ export class AgentRuntimeService {
       decide: async ({ objective, history }) => {
         if (agent.executionMode === 'single_shot') {
           // One plain generation, no tools: the reply is the final answer.
-          const result = await model.generate(
+          const result = await this.generate(
+            agent,
+            model,
+            'single_shot',
             conversation.length > 0
               ? [
                   ...conversation.map((turn) =>
@@ -323,11 +379,12 @@ export class AgentRuntimeService {
                   { role: 'user' as const, content: objective },
                 ]
               : objective,
-            {
-              modelSettings: { temperature: agent.temperature },
-            },
           );
-          return { kind: 'final', answer: result.text };
+          return {
+            kind: 'final',
+            answer: result.text,
+            ...(result.cache ? { cache: result.cache } : {}),
+          };
         }
         const perception = buildPerception(
           objective,
@@ -336,17 +393,21 @@ export class AgentRuntimeService {
           conversation,
           await this.loadMemory(agent, runMemory.notes()),
         );
-        const result = await model.generate(perception, {
-          modelSettings: { temperature: agent.temperature },
-        });
-        return parseDecision(result.text, activeTools);
+        const result = await this.generate(agent, model, 'loop', perception);
+        const decision = parseDecision(result.text, activeTools);
+        return result.cache ? { ...decision, cache: result.cache } : decision;
       },
       act: (tool, args) =>
         executeTool(activeTools, tool, args, {
           agentId: agent.id,
           memory: runMemory,
-          ...(this.ragService ? { rag: this.ragService } : {}),
+          ...(rag ? { rag } : {}),
         }),
+      takeActCache: () => {
+        const cache = actCache;
+        actCache = undefined;
+        return cache;
+      },
       onChange: (snapshot) => this.recordProgress(runId, agent, snapshot),
     });
 
