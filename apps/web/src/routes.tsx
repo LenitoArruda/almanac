@@ -4,6 +4,7 @@ import { NotFoundState } from "@/components/layout/states";
 import { AgentDetailPage } from "@/pages/agent-detail-page";
 import { CreateAgentPage, EditAgentPage } from "@/pages/agent-form-page";
 import { AgentsListPage } from "@/pages/agents-list-page";
+import { RagPage } from "@/pages/rag-page";
 
 export const routes: RouteObject[] = [
   {
@@ -14,6 +15,7 @@ export const routes: RouteObject[] = [
       { path: "agents/new", element: <CreateAgentPage /> },
       { path: "agents/:id", element: <AgentDetailPage /> },
       { path: "agents/:id/edit", element: <EditAgentPage /> },
+      { path: "rag", element: <RagPage /> },
       { path: "*", element: <NotFoundState title="Page not found" /> },
     ],
   },

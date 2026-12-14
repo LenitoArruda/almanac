@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
+import { RagModule } from '../rag/rag.module.js';
 import { ToolsController } from '../tools/tools.controller.js';
 import { AgentMemoryController } from './agent-memory.controller.js';
 import { AgentMemoryRepository } from './agent-memory.repository.js';
@@ -14,7 +15,7 @@ import { AgentRuntimeService } from './agent-runtime.service.js';
 import { AgentTriggerService } from './agent-trigger.service.js';
 
 @Module({
-  imports: [ScheduleModule.forRoot()],
+  imports: [ScheduleModule.forRoot(), RagModule],
   controllers: [
     AgentsController,
     AgentRunsController,

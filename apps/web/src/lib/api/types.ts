@@ -114,3 +114,17 @@ export type ConversationTurn = { role: "user" | "assistant"; content: string };
 export type RunResult = { output: string };
 
 export type WebhookAck = { accepted: true; agentId: string };
+
+export type RagDocument = {
+  id: string;
+  name: string;
+  source: "text" | "file";
+  type: string;
+  sizeBytes: number;
+  chunks: number;
+  createdAt: string;
+};
+
+export type RagFileResult =
+  | { name: string; status: "ingested"; document: RagDocument }
+  | { name: string; status: "rejected" | "failed"; reason: string };

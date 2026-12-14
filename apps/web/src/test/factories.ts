@@ -1,4 +1,4 @@
-import type { Agent } from "@/lib/api/types";
+import type { Agent, RagDocument } from "@/lib/api/types";
 
 let counter = 0;
 
@@ -19,6 +19,25 @@ export function makeAgent(overrides: Partial<Agent> = {}): Agent {
     maxIterations: 5,
     createdAt: "2026-12-01T10:00:00.000Z",
     updatedAt: "2026-12-02T11:30:00.000Z",
+    ...overrides,
+  };
+}
+
+let documentCounter = 0;
+
+export function makeRagDocument(
+  overrides: Partial<RagDocument> = {},
+): RagDocument {
+  documentCounter += 1;
+  const n = String(documentCounter).padStart(12, "0");
+  return {
+    id: `00000000-0000-4000-8000-${n}`,
+    name: `Document ${documentCounter}`,
+    source: "file",
+    type: "pdf",
+    sizeBytes: 2048,
+    chunks: 3,
+    createdAt: "2026-12-14T10:00:00.000Z",
     ...overrides,
   };
 }
