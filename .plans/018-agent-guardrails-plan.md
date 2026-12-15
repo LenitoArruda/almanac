@@ -108,3 +108,5 @@ Sem feature flag; guardrails ativos para todos os runs e não desligáveis. Migr
   - Na aprovação (`approve`) só as instruções do agente são verificadas de novo; a entrada já passou na fase de plano.
   - `agent_runs.input` de um run bloqueado na entrada recebe um texto fixo (`[withheld by the guardrails]`), pois a coluna é NOT NULL.
   - A detecção determinística é heurística (padrões em inglês e português) e limitada: ver ARCHITECTURE.md §5.
+  - Uma resposta com credencial nunca entra no cache (o cache só mascara `sk-` e `Bearer`).
+  - Follow-up: o verificador usa o modelo do próprio agente com `maxOutputTokens` 64; em modelos de raciocínio os tokens de raciocínio contam nesse teto e o veredito pode vir vazio, o que falha fechado (run `failed`). O QA manual deve cobrir um modelo não padrão.

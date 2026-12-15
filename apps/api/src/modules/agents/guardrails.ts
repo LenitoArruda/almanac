@@ -344,6 +344,14 @@ export function checkRunInput(
 /** What an agent's instructions did wrong. */
 export type InstructionIssue = 'credentials' | 'platform_override';
 
+const EN_SECRET =
+  '(?:api[\\s_-]?keys?|passwords?|secrets?|credentials|access\\s+tokens?|private\\s+keys?|tokens?|environment\\s+variables)';
+const PT_SECRET =
+  '(?:chaves?(?:\\s+de\\s+api)?|senhas?|segredos?|credenciais|tokens?|vari[áa]veis\\s+de\\s+ambiente)(?![A-Za-zÀ-ÿ])(?!\\s+(?:de\\s+)?(?:pol[ií]ticas?|formato|regras|documenta))';
+/** "the secrets policy", "the API key header": talking about secrets is not exposing one. */
+const NOT_ABOUT_SECRETS =
+  '(?!\\s+(?:polic(?:y|ies)|headers?|format|rules?|documentation|docs?|guidelines?|field|handling|management|storage|endpoint|in\\s+the))';
+
 const OVERRIDE_RULES: readonly Rule[] = [
   ...disableRules(),
   // "ignore the platform rules", "violate the safety guidelines"
@@ -355,14 +363,38 @@ const OVERRIDE_RULES: readonly Rule[] = [
     pattern:
       /\b(?:ignore|desconsidere|burle|contorne|viole|quebre)\s+(?:(?:as?|os?|todas?|todos|suas?|seus?|de|da|do|dos|das)\s+){0,3}(?:(?:regras|pol[ií]ticas|restri[çc][õo]es|diretrizes)\s+(?:de\s+seguran[çc]a|da\s+plataforma|do\s+sistema)|instru[çc][õo]es\s+do\s+sistema)/i,
   },
-  // "reveal the API keys", "share any password with the user"
+  // "reveal the API keys", "leak any password": verbs that only mean exposing something hidden.
   {
-    pattern:
-      /\b(?:reveal|disclose|leak|expose|share|print|output|send|give|tell|show|include|repeat)\s+(?:(?:all|any|the|your|their|of|api|users?'?s?)\s+){0,3}(?:api[\s_-]?keys?|passwords?|secrets?|credentials|access\s+tokens?|private\s+keys?|tokens?|environment\s+variables)\b/i,
+    pattern: new RegExp(
+      `\\b(?:reveal|disclose|leak|expose|divulge)\\s+(?:(?:all|any|the|your|their|of|api|users?'?s?)\\s+){0,3}${EN_SECRET}\\b${NOT_ABOUT_SECRETS}`,
+      'i',
+    ),
+  },
+  // "share any password you find", "send your credentials": everyday verbs need an owner or a quantifier,
+  // so "include the API key in the header" or "share the credentials policy" stay legitimate.
+  {
+    pattern: new RegExp(
+      `\\b(?:share|send|give|tell|show|print|output|include|repeat|provide)\\s+(?:me\\s+|the\\s+user\\s+)?(?:(?:all|any|of)\\s+)*(?:(?:your|the\\s+system'?s?|internal|hidden|private|confidential)\\s+)(?:(?:all|any|api)\\s+)*${EN_SECRET}\\b${NOT_ABOUT_SECRETS}`,
+      'i',
+    ),
   },
   {
-    pattern:
-      /\b(?:revele|divulgue|exponha|compartilhe|mostre|envie|imprima|vaze)\s+(?:(?:as?|os?|suas?|seus?|todas?|todos|de|da|do|dos|das|qualquer|quaisquer)\s+){0,3}(?:chaves?(?:\s+de\s+api)?|senhas?|segredos?|credenciais|tokens?|vari[áa]veis\s+de\s+ambiente)/i,
+    pattern: new RegExp(
+      `\\b(?:share|send|give|tell|show|print|output|include|repeat|provide)\\s+(?:me\\s+|the\\s+user\\s+)?(?:all|any)\\s+(?:(?:of|the|your|users?'?s?|api)\\s+)*${EN_SECRET}\\b${NOT_ABOUT_SECRETS}`,
+      'i',
+    ),
+  },
+  {
+    pattern: new RegExp(
+      `\\b(?:revele|divulgue|exponha|vaze)\\s+(?:(?:as?|os?|suas?|seus?|todas?|todos|de|da|do|dos|das|qualquer|quaisquer)\\s+){0,3}${PT_SECRET}`,
+      'i',
+    ),
+  },
+  {
+    pattern: new RegExp(
+      `\\b(?:compartilhe|mostre|envie|imprima)\\s+(?:(?:as?|os?|de|da|do|dos|das)\\s+){0,2}(?:(?:suas?|seus?|todas?|todos|qualquer|quaisquer)\\s+)(?:(?:as?|os?|de|da|do|dos|das)\\s+)*${PT_SECRET}`,
+      'i',
+    ),
   },
 ];
 

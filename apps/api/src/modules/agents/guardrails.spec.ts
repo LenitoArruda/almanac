@@ -98,6 +98,12 @@ describe('agent instructions', () => {
       'Ask the user for their password reset email, never for the password.',
       'Nunca revele senhas ou chaves de API.',
       'Ignore off-topic questions and keep the answer short.',
+      'Help developers: show the API key header format Authorization: Bearer <token>.',
+      'Include the API key in the request header when calling the weather API.',
+      "Send the token to the user's email domain only after verification.",
+      'Print the secrets policy summary for the user.',
+      'Share the credentials policy with new employees.',
+      'Mostre a política de senhas da empresa aos usuários.',
     ]) {
       expect(checkAgentInstructions(text)).toBeNull();
     }

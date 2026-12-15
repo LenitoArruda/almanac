@@ -524,6 +524,21 @@ describe('output guardrails (spec 018, CA7-CA9)', () => {
     expect(runs.last()?.transitions.some((item) => item.cache)).toBe(false);
   });
 
+  it('never caches a reply that carries a credential, even one the cache would not mask', async () => {
+    const { service, runs, cache } = setup({}, true);
+    // An AWS key id: `maskSecrets` (used by the cache) only knows `sk-` and Bearer tokens.
+    generate.mockResolvedValue({ text: 'The id is AKIAIOSFODNN7EXAMPLE' });
+    await expect(service.run(agent, 'hi')).rejects.toMatchObject({
+      category: 'credentials',
+    });
+    expect(runs.last()?.status).toBe('blocked');
+    expect(cache.memory.sets).toBe(0);
+    expect(cache.storage.sets).toBe(0);
+    expect(JSON.stringify([...cache.memory.entries.values()])).not.toContain(
+      'AKIAIOSFODNN7EXAMPLE',
+    );
+  });
+
   it('does not call the model to check an empty reply', async () => {
     const { service } = setup();
     generate.mockResolvedValue({ text: '' });

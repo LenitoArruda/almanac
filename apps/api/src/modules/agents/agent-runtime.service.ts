@@ -38,6 +38,7 @@ import {
   checkAgentInstructions,
   checkOutput,
   checkRunInput,
+  detectCredentials,
   type GuardrailCategory,
   type GuardrailStage,
 } from './guardrails.js';
@@ -508,7 +509,12 @@ export class AgentRuntimeService {
       },
       call,
       {
-        cacheable: (reply) => reply.text.trim().length > 0 && !reply.truncated,
+        // A reply with a credential will be blocked, so it must not be stored
+        // either (the cache only masks `sk-` keys and `Bearer` tokens).
+        cacheable: (reply) =>
+          reply.text.trim().length > 0 &&
+          !reply.truncated &&
+          !detectCredentials(reply.text),
       },
     );
     return source === 'origin' ? value : { ...value, cache: source };
