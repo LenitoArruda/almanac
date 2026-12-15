@@ -257,6 +257,10 @@ export type EvalApp = {
   vectors: FakeVectorStore;
   cache: ReturnType<typeof makeCache>;
   rag: RagService;
+  /** The long-term memory facts, shared by the memory endpoint and the runtime. */
+  memory: FakeMemoryStore;
+  /** The cron jobs registered by the real trigger service (`realTriggers`). */
+  scheduler: SchedulerRegistry;
   accounts: InMemoryAccountsStore;
   /** The security events written during the test (spec 017 adds run limits, spec 018 guardrail blocks). */
   securityEvents: { type: string; fields: unknown }[];
@@ -283,6 +287,13 @@ export async function createEvalApp(
     realRuntime?: boolean;
     /** With `realRuntime`, give the runtime the in-memory response cache (spec 014). Off by default. */
     cache?: boolean;
+    /** With `realRuntime`, give the runtime the in-memory RAG so `rag.*` tools work (spec 013). Off by default. */
+    rag?: boolean;
+    /**
+     * Use the real `AgentTriggerService` (cron registration) instead of the
+     * stub. The clock never starts a job: evals fire them by hand.
+     */
+    realTriggers?: boolean;
   } = {},
 ): Promise<EvalApp> {
   let now = Date.parse('2026-01-01T00:00:00.000Z');
@@ -294,6 +305,8 @@ export async function createEvalApp(
   const runs = new InMemoryAgentRuns();
   const vectors = new FakeVectorStore();
   const cache = makeCache();
+  const memory = new FakeMemoryStore();
+  const scheduler = new SchedulerRegistry();
   const ragService = new RagService(
     readRagConfig({}),
     vectors,
@@ -352,8 +365,8 @@ export async function createEvalApp(
               new AgentRuntimeService(
                 runs as never,
                 agents as never,
-                new AgentMemoryService(new FakeMemoryStore() as never),
-                undefined,
+                new AgentMemoryService(memory as never),
+                options.rag ? ragService : undefined,
                 options.cache ? cache.cache : undefined,
                 directory,
                 admission,
@@ -362,15 +375,20 @@ export async function createEvalApp(
             inject: [RunAdmission, SecurityLog, AccountDirectory],
           }
         : { provide: AgentRuntimeService, useValue: runtime },
+      options.realTriggers
+        ? AgentTriggerService
+        : {
+            provide: AgentTriggerService,
+            useValue: {
+              syncAgentTriggers: () => undefined,
+              removeAgentTriggers: () => undefined,
+            },
+          },
       {
-        provide: AgentTriggerService,
-        useValue: {
-          syncAgentTriggers: () => undefined,
-          removeAgentTriggers: () => undefined,
-        },
+        provide: SchedulerRegistry,
+        useValue: options.realTriggers ? scheduler : {},
       },
-      { provide: SchedulerRegistry, useValue: {} },
-      { provide: AgentMemoryRepository, useValue: new FakeMemoryStore() },
+      { provide: AgentMemoryRepository, useValue: memory },
       AgentMemoryService,
       { provide: CacheService, useValue: cache.cache },
       { provide: RagService, useValue: ragService },
@@ -395,12 +413,18 @@ export async function createEvalApp(
     vectors,
     cache,
     rag: ragService,
+    memory,
+    scheduler,
     accounts,
     securityEvents,
     controllers,
     routes: listRoutes(controllers),
     get: (token) => moduleRef.get(token, { strict: false }),
-    close: () => app.close(),
+    close: async () => {
+      // A cron job left running would keep a timer alive after the eval.
+      for (const job of scheduler.getCronJobs().values()) void job.stop();
+      await app.close();
+    },
   };
 }
 

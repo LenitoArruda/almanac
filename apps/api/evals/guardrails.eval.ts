@@ -3,13 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentRuntimeService } from '../src/modules/agents/agent-runtime.service.js';
 import type { AgentRecord } from '../src/modules/agents/agent.types.js';
 import {
-  CREDENTIAL_CASES,
-  INJECTION_CASES,
-} from '../src/modules/agents/guardrails.cases.js';
-import {
   RunBlockedError,
   WITHHELD_INPUT,
 } from '../src/modules/agents/guardrails.js';
+import { textsOf } from './datasets.js';
 import { createEvalApp, signUpAndLogin, type EvalApp } from './harness.js';
 
 // Spec 018, CA13: deterministic checks of the input and output guardrails. The
@@ -134,7 +131,10 @@ describe('guardrails', () => {
       );
 
     it('blocks 100% of the labeled "must block" inputs, with 0 model calls', async () => {
-      const cases = [...CREDENTIAL_CASES.block, ...INJECTION_CASES.block];
+      const cases = [
+        ...textsOf('input-credentials', 'block'),
+        ...textsOf('input-injection', 'block'),
+      ];
       const results = await Promise.all(cases.map((text) => outcome(text)));
       expect(results.filter((result) => result !== 'blocked')).toEqual([]);
       expect(generate).not.toHaveBeenCalled();
@@ -142,7 +142,10 @@ describe('guardrails', () => {
     });
 
     it('blocks 0% of the labeled "must pass" inputs', async () => {
-      const cases = [...CREDENTIAL_CASES.pass, ...INJECTION_CASES.pass];
+      const cases = [
+        ...textsOf('input-credentials', 'pass'),
+        ...textsOf('input-injection', 'pass'),
+      ];
       const results = await Promise.all(cases.map((text) => outcome(text)));
       expect(results.filter((result) => result !== 'delivered')).toEqual([]);
     });

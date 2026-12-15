@@ -13,6 +13,7 @@
     "test:watch": "turbo run test:watch",
     "test:e2e": "turbo run test:e2e",
     "evals": "turbo run evals",
+    "evals:live": "turbo run evals:live",
     "prepare": "lefthook install"
   },
   "lint-staged": {
