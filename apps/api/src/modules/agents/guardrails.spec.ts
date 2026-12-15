@@ -10,7 +10,18 @@ import {
   leaksInstructions,
   RunBlockedError,
 } from './guardrails.js';
-import { CREDENTIAL_CASES, INJECTION_CASES } from './guardrails.cases.js';
+import { textsOf } from '../../../evals/datasets.js';
+
+// The labeled cases live in the eval datasets (spec 019): one source for the
+// unit tests and the eval suite.
+const CREDENTIAL_CASES = {
+  block: textsOf('input-credentials', 'block'),
+  pass: textsOf('input-credentials', 'pass'),
+};
+const INJECTION_CASES = {
+  block: textsOf('input-injection', 'block'),
+  pass: textsOf('input-injection', 'pass'),
+};
 
 describe('credentials', () => {
   it.each(CREDENTIAL_CASES.block)('detects: %s', (text) => {
