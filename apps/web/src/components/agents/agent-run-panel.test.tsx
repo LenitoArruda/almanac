@@ -241,6 +241,34 @@ describe("run panel", () => {
     },
   );
 
+  it("shows the generic message of a run a guardrail blocked (422), in the panel", async () => {
+    const agent = serve(makeAgent({ status: "active" }));
+    server.use(
+      http.post(`${API}/agents/${agent.id}/run`, () =>
+        HttpResponse.json(
+          {
+            message: "Your request was blocked by the platform guardrails.",
+            stage: "input",
+          },
+          { status: 422 },
+        ),
+      ),
+    );
+    const { user } = renderApp(`/agents/${agent.id}`);
+    await user.type(
+      await screen.findByLabelText("Ask the agent something"),
+      "go",
+    );
+    await user.click(screen.getByRole("button", { name: "Run agent" }));
+    expect(
+      await screen.findByText(
+        "Your request was blocked by the platform guardrails.",
+        {},
+        { timeout: 5000 },
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("formats the output as Markdown with highlighted code", async () => {
     const agent = serve(makeAgent({ status: "active" }));
     server.use(

@@ -6,6 +6,7 @@ import { FieldError, Label, Textarea } from "@/components/ui/field";
 import { Markdown } from "@/components/ui/markdown";
 import { useApproveRun, useRejectRun } from "@/hooks/agents";
 import { ApiError } from "@/lib/api/client";
+import { describeGuardrailError } from "@/lib/guardrails";
 
 const MAX_REASON = 500;
 
@@ -16,6 +17,8 @@ function decisionError(error: unknown, action: "approve" | "reject"): string {
         ? "This run can no longer be approved. It was already decided, or the agent is not active."
         : "This run was already decided.";
     if (error.status === 404) return "This run no longer exists.";
+    const blocked = describeGuardrailError(error);
+    if (blocked) return blocked;
     if (error.status === 502)
       return "The agent run failed. Check the model settings and the API provider key.";
     return error.message;

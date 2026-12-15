@@ -85,7 +85,8 @@ export type RunState =
   | "iterating"
   | "achieved"
   | "exhausted"
-  | "failed";
+  | "failed"
+  | "blocked";
 
 export type RunTransition = {
   from: RunState | null;
@@ -108,7 +109,13 @@ export type AgentRun = {
   originAgentId: string | null;
   originAgentName: string | null;
   conversationId: string | null;
-  status: "running" | "succeeded" | "failed" | "awaiting_approval" | "rejected";
+  status:
+    | "running"
+    | "succeeded"
+    | "failed"
+    | "awaiting_approval"
+    | "rejected"
+    | "blocked";
   input: string;
   output: string | null;
   error: string | null;
@@ -132,6 +139,12 @@ export type AgentRun = {
   tokensEstimated?: boolean | null;
   /** Some generation of the run was cut by the output token limit. */
   outputTruncated?: boolean | null;
+  /**
+   * Set only for runs a guardrail blocked (spec 018): where (`input` or
+   * `output`) and why. The blocked content is never stored.
+   */
+  blockedStage?: "input" | "output" | null;
+  blockedCategory?: string | null;
 };
 
 export type ConversationTurn = { role: "user" | "assistant"; content: string };

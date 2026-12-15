@@ -10,12 +10,15 @@ import { isRunPending } from "@/lib/api/types";
 import type { Agent, ConversationTurn } from "@/lib/api/types";
 import { ApprovalPrompt } from "@/components/agents/approval-prompt";
 import { needsReply, newConversationId } from "@/lib/format";
+import { describeGuardrailError } from "@/lib/guardrails";
 import { describeLimitError } from "@/lib/run-limits";
 
 function runErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     const limit = describeLimitError(error);
     if (limit) return limit;
+    const blocked = describeGuardrailError(error);
+    if (blocked) return blocked;
     if (error.status === 409)
       return "Only active agents can run. Set the status to Active in Edit agent.";
     if (error.status === 502)
