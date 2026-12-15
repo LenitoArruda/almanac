@@ -53,7 +53,7 @@ export class FakeCacheLayer implements CacheLayer {
     });
     return Promise.resolve();
   }
-  clear(scope?: CacheScope): Promise<number> {
+  clear(account: string, scope?: CacheScope): Promise<number> {
     try {
       this.check();
     } catch (error) {
@@ -61,15 +61,19 @@ export class FakeCacheLayer implements CacheLayer {
     }
     let removed = 0;
     for (const id of [...this.entries.keys()]) {
-      if (!scope || id.startsWith(`${scope}:`)) {
+      const [idScope, idAccount] = id.split(':');
+      if (idAccount === account && (!scope || idScope === scope)) {
         this.entries.delete(id);
         removed += 1;
       }
     }
     return Promise.resolve(removed);
   }
-  size(): Promise<number | null> {
-    return Promise.resolve(this.entries.size);
+  size(account: string): Promise<number | null> {
+    return Promise.resolve(
+      [...this.entries.keys()].filter((id) => id.split(':')[1] === account)
+        .length,
+    );
   }
 }
 

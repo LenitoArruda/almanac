@@ -18,8 +18,11 @@ const {
   sanitizeStoredArgs,
 } = await import('./agent-runtime.service.js');
 
+const OWNER = '99999999-9999-4999-8999-999999999999';
+
 const agent: AgentRecord = {
   id: '11111111-1111-4111-8111-111111111111',
+  ownerId: OWNER,
   name: 'A',
   description: null,
   instructions: 'i',
@@ -722,5 +725,174 @@ describe('Agent memory (spec 012)', () => {
     const observing = finished.transitions.find((t) => t.to === 'observing');
     expect(observing?.observation).toContain('"saved":true');
     expect((await memoryService.list(agent.id))[0]?.value).toBe('token sk-***');
+  });
+});
+
+describe('Account isolation (spec 016)', () => {
+  const OTHER_OWNER = '88888888-8888-4888-8888-888888888888';
+  const targetId = '22222222-2222-4222-8222-222222222222';
+  const tool = (id: string, args: unknown) => ({
+    text: JSON.stringify({ action: 'tool', tool: id, args }),
+  });
+  let repository: {
+    start: ReturnType<typeof vi.fn>;
+    progress: ReturnType<typeof vi.fn>;
+    finish: ReturnType<typeof vi.fn>;
+  };
+  let agentsRepository: { findById: ReturnType<typeof vi.fn> };
+
+  beforeEach(() => {
+    generate.mockReset();
+    repository = {
+      start: vi.fn().mockResolvedValue('run-1'),
+      progress: vi.fn().mockResolvedValue(undefined),
+      finish: vi.fn().mockResolvedValue(undefined),
+    };
+    agentsRepository = { findById: vi.fn() };
+  });
+
+  describe('agent chain', () => {
+    const chained: AgentRecord = {
+      ...agent,
+      trigger: { agent: { enabled: true, agentId: targetId } },
+    };
+    const build = () =>
+      new AgentRuntimeService(
+        repository as never,
+        agentsRepository as never,
+        newMemoryService() as never,
+      );
+
+    it('never triggers a target that belongs to another account (CA8)', async () => {
+      generate.mockResolvedValue(final('from A'));
+      agentsRepository.findById.mockResolvedValue({
+        ...agent,
+        id: targetId,
+        ownerId: OTHER_OWNER,
+        trigger: null,
+      });
+
+      await expect(build().run(chained, 'go')).resolves.toBe('from A');
+      await vi.waitFor(() =>
+        expect(agentsRepository.findById).toHaveBeenCalledWith(targetId),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      // only the origin run exists: no run was created for the foreign target
+      expect(repository.start).toHaveBeenCalledTimes(1);
+      expect(generate).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not chain an owned agent into a legacy (ownerless) one', async () => {
+      generate.mockResolvedValue(final('from A'));
+      agentsRepository.findById.mockResolvedValue({
+        ...agent,
+        id: targetId,
+        ownerId: null,
+        trigger: null,
+      });
+
+      await build().run(chained, 'go');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(repository.start).toHaveBeenCalledTimes(1);
+    });
+
+    it('still triggers a target of the same account', async () => {
+      generate.mockResolvedValue(final('from A'));
+      agentsRepository.findById.mockResolvedValue({
+        ...agent,
+        id: targetId,
+        trigger: null,
+      });
+
+      await build().run(chained, 'go');
+      await vi.waitFor(() => expect(repository.start).toHaveBeenCalledTimes(2));
+    });
+  });
+
+  describe('rag tools', () => {
+    const ragAgent = (overrides: Partial<AgentRecord> = {}): AgentRecord => ({
+      ...agent,
+      tools: ['rag.search', 'rag.list_sources'],
+      ...overrides,
+    });
+    const build = (withDirectory = true) => {
+      const rag = {
+        searchWithSource: vi.fn().mockResolvedValue({ hits: [] }),
+        listSources: vi.fn().mockResolvedValue([]),
+      };
+      const directory = {
+        ragNamespaceOf: vi.fn((accountId: string | null) =>
+          Promise.resolve(accountId ? `ns-of-${accountId}` : ''),
+        ),
+      };
+      const service = new AgentRuntimeService(
+        repository as never,
+        agentsRepository as never,
+        newMemoryService() as never,
+        rag as never,
+        undefined,
+        withDirectory ? (directory as never) : undefined,
+      );
+      return { rag, directory, service };
+    };
+
+    it("searches and lists only the documents of the agent's owner (CA9)", async () => {
+      const { rag, directory, service } = build();
+      generate
+        .mockResolvedValueOnce(tool('rag.search', { query: 'cat' }))
+        .mockResolvedValueOnce(tool('rag.list_sources', {}))
+        .mockResolvedValueOnce(final('done'));
+
+      await service.run(ragAgent(), 'find');
+
+      const scope = { account: OWNER, namespace: `ns-of-${OWNER}` };
+      expect(directory.ragNamespaceOf).toHaveBeenCalledWith(OWNER);
+      expect(rag.searchWithSource).toHaveBeenCalledWith(scope, 'cat', 5);
+      expect(rag.listSources).toHaveBeenCalledWith(scope);
+    });
+
+    it('uses the scope of each agent, not a shared one (CA9)', async () => {
+      const { rag, service } = build();
+      generate
+        .mockResolvedValueOnce(tool('rag.search', { query: 'q' }))
+        .mockResolvedValueOnce(final('a'))
+        .mockResolvedValueOnce(tool('rag.search', { query: 'q' }))
+        .mockResolvedValueOnce(final('b'));
+
+      await service.run(ragAgent(), 'one');
+      await service.run(ragAgent({ ownerId: OTHER_OWNER }), 'two');
+
+      expect(rag.searchWithSource.mock.calls.map(([scope]) => scope)).toEqual([
+        { account: OWNER, namespace: `ns-of-${OWNER}` },
+        { account: OTHER_OWNER, namespace: `ns-of-${OTHER_OWNER}` },
+      ]);
+    });
+
+    it('falls back to the default namespace for an agent without owner or directory', async () => {
+      const legacy = build();
+      generate
+        .mockResolvedValueOnce(tool('rag.search', { query: 'q' }))
+        .mockResolvedValueOnce(final('a'));
+      await legacy.service.run(ragAgent({ ownerId: null }), 'one');
+      expect(legacy.directory.ragNamespaceOf).toHaveBeenCalledWith(null);
+      expect(legacy.rag.searchWithSource).toHaveBeenCalledWith(
+        { account: 'legacy', namespace: '' },
+        'q',
+        5,
+      );
+
+      const bare = build(false);
+      generate
+        .mockResolvedValueOnce(tool('rag.search', { query: 'q' }))
+        .mockResolvedValueOnce(final('a'));
+      await bare.service.run(ragAgent(), 'two');
+      expect(bare.rag.searchWithSource).toHaveBeenCalledWith(
+        { account: OWNER, namespace: '' },
+        'q',
+        5,
+      );
+    });
   });
 });

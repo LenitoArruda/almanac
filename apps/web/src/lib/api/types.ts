@@ -155,3 +155,8 @@ export type RagDocument = {
 export type RagFileResult =
   | { name: string; status: "ingested"; document: RagDocument }
   | { name: string; status: "rejected" | "failed"; reason: string };
+
+export type AuthUser = {
+  id: string;
+  email: string;
+};

@@ -161,26 +161,32 @@ Fluxo atual do domínio de agentes:
 
 Variáveis de ambiente relevantes:
 
-| Variável                     | Uso                                                                                      | Estado                                      |
-| ---------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `PORT`                       | Porta HTTP da API. Default do código: `3000`; `.env.example`: `3333`                     | ✅                                          |
-| `NODE_ENV`                   | Ambiente de execução (`development` no exemplo)                                          | ✅                                          |
-| `WEB_ORIGIN`                 | Origem do web (`http://localhost:5173`) para CORS                                        | ✅ CORS da API (sem ela, CORS desabilitado) |
-| `DATABASE_URL`               | Conexão PostgreSQL da API                                                                | ✅                                          |
-| `MASTRA_MODEL`               | Modelo padrão de novos agentes (default: `openai/gpt-4o-mini`); cada agente guarda o seu | ✅                                          |
-| `AGENT_LOOP_MAX_ITERATIONS`  | Máximo de iterações por run do loop (default 10)                                         | ✅ opcional                                 |
-| `AGENT_LOOP_MAX_DURATION_MS` | Tempo máximo por run em ms (default 120000)                                              | ✅ opcional                                 |
-| `OPENAI_API_KEY`             | Chave do provider (quando o modelo exigir OpenAI)                                        | ✅ conforme modelo                          |
-| `PINECONE_URL`               | Endereço do Pinecone Local (default `http://localhost:5080`; spec 013)                   | ✅ opcional                                 |
-| `PINECONE_API_KEY`           | Chave enviada ao Pinecone (default `local`, o emulador não valida)                       | ✅ opcional                                 |
-| `RAG_INDEX_NAME`             | Nome do índice vetorial (default `almanac-rag`)                                          | ✅ opcional                                 |
-| `RAG_EMBEDDING_MODEL`        | Modelo de embeddings da OpenAI (default `text-embedding-3-small`, usa `OPENAI_API_KEY`)  | ✅ opcional                                 |
-| `OBSERVE_APP_KEY`            | Chave do NestJS Observe                                                                  | ✅ opcional                                 |
-| `OBSERVE_APP_SECRET`         | Segredo do NestJS Observe                                                                | ✅ opcional                                 |
+| Variável                                                                            | Uso                                                                                        | Estado                                      |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------- |
+| `PORT`                                                                              | Porta HTTP da API. Default do código: `3000`; `.env.example`: `3333`                       | ✅                                          |
+| `NODE_ENV`                                                                          | Ambiente de execução (`development` no exemplo)                                            | ✅                                          |
+| `WEB_ORIGIN`                                                                        | Origem do web (`http://localhost:5173`) para CORS e para a checagem de `Origin` (spec 016) | ✅ CORS da API (sem ela, CORS desabilitado) |
+| `AUTH_SESSION_TTL_HOURS`                                                            | Duração da sessão em horas (default 8, sem renovação; spec 016)                            | ✅ opcional                                 |
+| `AUTH_LOGIN_MAX_FAILURES` / `AUTH_LOGIN_WINDOW_MINUTES` / `AUTH_LOGIN_LOCK_MINUTES` | Bloqueio de login: falhas, janela e tempo de bloqueio (defaults 5, 15, 15)                 | ✅ opcional                                 |
+| `AUTH_SIGNUP_MAX_PER_HOUR`                                                          | Cadastros por hora por origem de rede (default 10)                                         | ✅ opcional                                 |
+| `COOKIE_SAMESITE`                                                                   | `lax` (default), `strict` ou `none` (`none` força `Secure`)                                | ✅ opcional                                 |
+| `DATABASE_URL`                                                                      | Conexão PostgreSQL da API                                                                  | ✅                                          |
+| `MASTRA_MODEL`                                                                      | Modelo padrão de novos agentes (default: `openai/gpt-4o-mini`); cada agente guarda o seu   | ✅                                          |
+| `AGENT_LOOP_MAX_ITERATIONS`                                                         | Máximo de iterações por run do loop (default 10)                                           | ✅ opcional                                 |
+| `AGENT_LOOP_MAX_DURATION_MS`                                                        | Tempo máximo por run em ms (default 120000)                                                | ✅ opcional                                 |
+| `OPENAI_API_KEY`                                                                    | Chave do provider (quando o modelo exigir OpenAI)                                          | ✅ conforme modelo                          |
+| `PINECONE_URL`                                                                      | Endereço do Pinecone Local (default `http://localhost:5080`; spec 013)                     | ✅ opcional                                 |
+| `PINECONE_API_KEY`                                                                  | Chave enviada ao Pinecone (default `local`, o emulador não valida)                         | ✅ opcional                                 |
+| `RAG_INDEX_NAME`                                                                    | Nome do índice vetorial (default `almanac-rag`)                                            | ✅ opcional                                 |
+| `RAG_EMBEDDING_MODEL`                                                               | Modelo de embeddings da OpenAI (default `text-embedding-3-small`, usa `OPENAI_API_KEY`)    | ✅ opcional                                 |
+| `OBSERVE_APP_KEY`                                                                   | Chave do NestJS Observe                                                                    | ✅ opcional                                 |
+| `OBSERVE_APP_SECRET`                                                                | Segredo do NestJS Observe                                                                  | ✅ opcional                                 |
 
 - Crie `.env` a partir de `.env.example`; nunca versione `.env`.
 - O boot da API valida `DATABASE_URL`.
-- A API habilita CORS apenas para a origem de `WEB_ORIGIN` (sem credenciais); sem a variável, CORS fica desabilitado.
+- A API habilita CORS apenas para a origem de `WEB_ORIGIN`, **com credenciais** (o cookie de sessão); sem a variável, CORS fica desabilitado.
+- **Autenticação (spec 016):** todo endpoint exige sessão, exceto `POST /auth/signup`, `POST /auth/login` e o webhook de agente (protegido por token secreto na URL). A sessão é um cookie `almanac_session` (HttpOnly, `SameSite=Lax`, `Secure` em produção); a API guarda só o hash do token. Requisições que alteram estado e trazem `Origin` diferente de `WEB_ORIGIN` são recusadas (defesa de CSRF). Cada agente pertence a uma conta (`agents.owner_id`); runs e memória herdam o dono pelo agente. Documentos do `/rag` ficam em um _namespace_ vetorial por conta e as entradas do cache têm o prefixo da conta. Agente, run ou documento de outra conta responde `404`, nunca `403`.
+- Rota nova é privada por padrão (guard global). Marcar uma rota como pública exige `@Public()` e a atualização da matriz de rotas dos evals (`apps/api/evals/route-matrix.eval.ts`).
 - O web lê `VITE_API_URL` (`apps/web/.env`, ver `apps/web/.env.example`); sem ela o app mostra um erro de configuração explícito.
 
 ---
@@ -198,23 +204,25 @@ Variáveis de ambiente relevantes:
 
 ## 7. Decisões arquiteturais
 
-| Decisão                                                                                          | Motivo                                                                                           | Estado      |
-| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ----------- |
-| Monorepo com Turborepo + Bun                                                                     | Compartilhar código, cache e execução                                                            | ✅          |
-| API separada em NestJS 12 (ESM)                                                                  | Isolar regras de negócio do frontend                                                             | ✅          |
-| Web em React + Vite                                                                              | Interface leve e rápida para operação do produto                                                 | ⏳          |
-| TypeScript strict em todos os apps                                                               | Segurança de tipos no monorepo                                                                   | ✅          |
-| ESLint compartilhado em pacote                                                                   | Padronização de lint entre workspaces                                                            | ✅          |
-| PostgreSQL como fonte de verdade                                                                 | Persistência relacional simples para CRUD                                                        | ✅          |
-| `pg` + SQL migration simples                                                                     | Menor complexidade para v1; sem ORM pesado                                                       | ✅          |
-| Mastra (`@mastra/core`) como runtime mínimo                                                      | Reaproveitar runtime de agente sem acoplar CRUD ao Mastra                                        | ✅          |
-| Loop do agente na plataforma (Mastra só gera, sem tools)                                         | Controle de etapas, limites e estado observável (spec 009)                                       | ✅          |
-| Memória por tools com contexto por run (fatos em tabela própria; notas em memória do processo)   | Agente decide o que lembrar; isolamento por agente e descarte das notas ao fim do run (spec 012) | ✅          |
-| Pinecone Local (Docker) como única fonte de dados externa; lista de documentos derivada do banco | Pedido do produto; evita estado paralelo que dessincroniza quando o emulador reinicia (spec 013) | ✅ volátil  |
-| `@nestjs/schedule` para cron                                                                     | Pacote first-party Nest para agendamento                                                         | ✅          |
-| Observabilidade com `@nestjs/observe`                                                            | Traces, logs e métricas no scaffold da API                                                       | ✅ opcional |
-| Web em Vite + React Router + TanStack Query + RHF/zod                                            | SPA sem SSR; server state, rotas e formulários com libs consolidadas                             | ✅          |
-| shadcn/ui sobre Tailwind v4 com tokens próprios (claro/escuro)                                   | Direção visual "field guide"; tema escuro por variáveis CSS                                      | ✅          |
+| Decisão                                                                                          | Motivo                                                                                                              | Estado      |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ----------- |
+| Monorepo com Turborepo + Bun                                                                     | Compartilhar código, cache e execução                                                                               | ✅          |
+| API separada em NestJS 12 (ESM)                                                                  | Isolar regras de negócio do frontend                                                                                | ✅          |
+| Web em React + Vite                                                                              | Interface leve e rápida para operação do produto                                                                    | ⏳          |
+| TypeScript strict em todos os apps                                                               | Segurança de tipos no monorepo                                                                                      | ✅          |
+| ESLint compartilhado em pacote                                                                   | Padronização de lint entre workspaces                                                                               | ✅          |
+| PostgreSQL como fonte de verdade                                                                 | Persistência relacional simples para CRUD                                                                           | ✅          |
+| `pg` + SQL migration simples                                                                     | Menor complexidade para v1; sem ORM pesado                                                                          | ✅          |
+| Mastra (`@mastra/core`) como runtime mínimo                                                      | Reaproveitar runtime de agente sem acoplar CRUD ao Mastra                                                           | ✅          |
+| Loop do agente na plataforma (Mastra só gera, sem tools)                                         | Controle de etapas, limites e estado observável (spec 009)                                                          | ✅          |
+| Memória por tools com contexto por run (fatos em tabela própria; notas em memória do processo)   | Agente decide o que lembrar; isolamento por agente e descarte das notas ao fim do run (spec 012)                    | ✅          |
+| Pinecone Local (Docker) como única fonte de dados externa; lista de documentos derivada do banco | Pedido do produto; evita estado paralelo que dessincroniza quando o emulador reinicia (spec 013)                    | ✅ volátil  |
+| `@nestjs/schedule` para cron                                                                     | Pacote first-party Nest para agendamento                                                                            | ✅          |
+| Observabilidade com `@nestjs/observe`                                                            | Traces, logs e métricas no scaffold da API                                                                          | ✅ opcional |
+| Web em Vite + React Router + TanStack Query + RHF/zod                                            | SPA sem SSR; server state, rotas e formulários com libs consolidadas                                                | ✅          |
+| Sessão em cookie HttpOnly (hash no banco), senha com `scrypt` do Node, sem dependências novas    | O web não pode guardar token em storage (DEVELOPMENT.md); evita biblioteca de auth para um fluxo simples (spec 016) | ✅          |
+| Isolamento por conta: `owner_id` no agente, namespace vetorial e prefixo no cache                | Impedir leitura/uso de agentes e dados de outra conta com mudanças mínimas no modelo (spec 016)                     | ✅          |
+| shadcn/ui sobre Tailwind v4 com tokens próprios (claro/escuro)                                   | Direção visual "field guide"; tema escuro por variáveis CSS                                                         | ✅          |
 
 ---
 

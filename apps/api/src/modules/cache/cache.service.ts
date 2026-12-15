@@ -43,6 +43,14 @@ function maskDeep(value: unknown): unknown {
   return value;
 }
 
+/** Accounts are ids (or `legacy`): no separators or glob characters can reach a cache key. */
+function assertAccount(account: string): string {
+  if (!/^[A-Za-z0-9-]+$/.test(account)) {
+    throw new Error('Invalid cache account');
+  }
+  return account;
+}
+
 const emptyStats = (): ScopeStats => ({
   redis: { hits: 0, misses: 0 },
   postgres: { hits: 0, misses: 0 },
@@ -56,10 +64,8 @@ const emptyStats = (): ScopeStats => ({
  */
 export class CacheService {
   private readonly logger = new Logger(CacheService.name);
-  private readonly stats: Record<CacheScope, ScopeStats> = {
-    llm: emptyStats(),
-    'rag.search': emptyStats(),
-  };
+  // Counters are per account too: one account never sees another's activity.
+  private readonly stats = new Map<string, Record<CacheScope, ScopeStats>>();
 
   constructor(
     private readonly config: CacheConfig,
@@ -78,6 +84,7 @@ export class CacheService {
 
   async getOrCompute<T>(
     scope: CacheScope,
+    account: string,
     keyParts: unknown,
     compute: () => Promise<T>,
     options: CacheOptions<T> = {},
@@ -85,12 +92,13 @@ export class CacheService {
     if (!this.config.enabled) {
       return { value: await compute(), source: 'origin' };
     }
-    const key = CacheService.keyFor(keyParts);
+    // Every entry is stored under its account, so accounts never share an entry.
+    const key = `${assertAccount(account)}:${CacheService.keyFor(keyParts)}`;
 
-    const fromMemory = await this.read<T>(this.memory, scope, key);
+    const fromMemory = await this.read<T>(this.memory, account, scope, key);
     if (fromMemory.hit) return { value: fromMemory.value, source: 'redis' };
 
-    const fromStorage = await this.read<T>(this.storage, scope, key);
+    const fromStorage = await this.read<T>(this.storage, account, scope, key);
     if (fromStorage.hit) {
       // Refill the fast layer; best-effort.
       void this.write(
@@ -106,19 +114,22 @@ export class CacheService {
     // Errors from the origin propagate and nothing is stored.
     const value = await compute();
     if (!options.cacheable || options.cacheable(value)) {
-      await this.store(scope, key, value);
+      await this.store(account, scope, key, value);
     }
     return { value, source: 'origin' };
   }
 
+  /** Removes only the entries of `account` (all scopes, or one). */
   async clear(
+    account: string,
     scope?: CacheScope,
   ): Promise<{ redis: number; postgres: number }> {
+    assertAccount(account);
     const removed = { redis: 0, postgres: 0 };
     for (const layer of [this.memory, this.storage]) {
       if (!layer) continue;
       try {
-        removed[layer.name] = await layer.clear(scope);
+        removed[layer.name] = await layer.clear(account, scope);
       } catch (error) {
         this.warn(layer, 'clear', error);
       }
@@ -126,10 +137,11 @@ export class CacheService {
     return removed;
   }
 
-  async snapshot(): Promise<CacheStats> {
+  async snapshot(account: string): Promise<CacheStats> {
+    assertAccount(account);
     const layer = async (l: CacheLayer | null) => ({
       available: l?.isAvailable() ?? false,
-      entries: (await l?.size().catch(() => null)) ?? null,
+      entries: (await l?.size(account).catch(() => null)) ?? null,
     });
     return {
       enabled: this.config.enabled,
@@ -137,17 +149,27 @@ export class CacheService {
         redis: await layer(this.memory),
         postgres: await layer(this.storage),
       },
-      scopes: structuredClone(this.stats),
+      scopes: structuredClone(this.statsFor(account)),
     };
+  }
+
+  private statsFor(account: string): Record<CacheScope, ScopeStats> {
+    let stats = this.stats.get(account);
+    if (!stats) {
+      stats = { llm: emptyStats(), 'rag.search': emptyStats() };
+      this.stats.set(account, stats);
+    }
+    return stats;
   }
 
   private async read<T>(
     layer: CacheLayer | null,
+    account: string,
     scope: CacheScope,
     key: string,
   ): Promise<{ hit: true; value: T } | { hit: false }> {
     if (!layer || !layer.isAvailable()) return { hit: false };
-    const counters = this.stats[scope][layer.name];
+    const counters = this.statsFor(account)[scope][layer.name];
     try {
       const raw = await layer.get(scope, key);
       if (raw !== null) {
@@ -164,6 +186,7 @@ export class CacheService {
   }
 
   private async store(
+    account: string,
     scope: CacheScope,
     key: string,
     value: unknown,
@@ -179,7 +202,7 @@ export class CacheService {
       this.write(this.memory, scope, key, text, this.config.memoryTtlSeconds),
       this.write(this.storage, scope, key, text, this.config.storageTtlSeconds),
     ]);
-    if (results.some(Boolean)) this.stats[scope].writes += 1;
+    if (results.some(Boolean)) this.statsFor(account)[scope].writes += 1;
   }
 
   private async write(

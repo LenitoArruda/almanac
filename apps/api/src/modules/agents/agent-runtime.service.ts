@@ -1,5 +1,6 @@
-import { RagService } from '../rag/rag.service.js';
+import { RagService, type RagScope } from '../rag/rag.service.js';
 import { CacheService } from '../cache/cache.service.js';
+import { AccountDirectory } from '../auth/account-directory.js';
 import {
   ConflictException,
   Injectable,
@@ -314,6 +315,7 @@ export class AgentRuntimeService {
     private readonly memoryService: AgentMemoryService,
     private readonly ragService?: RagService,
     private readonly cacheService?: CacheService,
+    private readonly accountDirectory?: AccountDirectory,
   ) {}
 
   private get chainMaxDepth(): number {
@@ -335,6 +337,11 @@ export class AgentRuntimeService {
       process.env.AGENT_LOOP_MAX_DURATION_MS,
       DEFAULT_MAX_DURATION_MS,
     );
+  }
+
+  /** Cache partition of the agent's account; agents from before accounts share one (spec 016). */
+  private cacheAccount(agent: AgentRecord): string {
+    return agent.ownerId ?? 'legacy';
   }
 
   /** Mastra is used only as the model client: one generation per decision, no tools. */
@@ -367,6 +374,7 @@ export class AgentRuntimeService {
     if (!this.cacheService) return call();
     const { value, source } = await this.cacheService.getOrCompute(
       'llm',
+      this.cacheAccount(agent),
       {
         agentId: agent.id,
         model: agent.model,
@@ -514,12 +522,16 @@ export class AgentRuntimeService {
    * Approves a pending run and executes it with the original input, history
    * and origin. Throws 404/409 when the run cannot be approved (spec 015).
    */
-  async approve(agent: AgentRecord, runId: string): Promise<string> {
+  async approve(
+    agent: AgentRecord,
+    runId: string,
+    decidedBy: string,
+  ): Promise<string> {
     const pending = await this.findPendingOrThrow(agent, runId);
     if (agent.status !== 'active') {
       throw new ConflictException('Only active agents can run');
     }
-    if (!(await this.runsRepository.claimApproval(runId))) {
+    if (!(await this.runsRepository.claimApproval(runId, decidedBy))) {
       throw new ConflictException('Run is not awaiting approval');
     }
     const origin: RunOrigin | undefined =
@@ -541,19 +553,27 @@ export class AgentRuntimeService {
   async reject(
     agent: AgentRecord,
     runId: string,
+    decidedBy: string,
     reason?: string,
   ): Promise<void> {
     await this.findPendingOrThrow(agent, runId);
     const stored = reason
       ? maskSecrets(reason).slice(0, MAX_REJECTION_REASON)
       : null;
-    const rejected = await this.runsRepository.reject(runId, stored, {
-      from: 'awaiting_approval',
-      to: 'rejected',
-      reason: stored ? `plan rejected: ${stored}` : 'plan rejected by a human',
-      at: new Date().toISOString(),
-      iteration: null,
-    });
+    const rejected = await this.runsRepository.reject(
+      runId,
+      stored,
+      {
+        from: 'awaiting_approval',
+        to: 'rejected',
+        reason: stored
+          ? `plan rejected: ${stored}`
+          : 'plan rejected by a human',
+        at: new Date().toISOString(),
+        iteration: null,
+      },
+      decidedBy,
+    );
     if (!rejected) {
       throw new ConflictException('Run is not awaiting approval');
     }
@@ -596,19 +616,29 @@ export class AgentRuntimeService {
     // Cache layer that answered the last rag.search of this run (spec 014).
     let actCache: CacheLayerName | undefined;
     const ragService = this.ragService;
-    const rag = ragService
+    // The agent only ever sees the documents of its own account (spec 016, CA9).
+    const ragScope: RagScope | undefined = ragService
       ? {
-          search: async (query: string, topK?: number) => {
-            const { hits, cache } = await ragService.searchWithSource(
-              query,
-              topK,
-            );
-            actCache = cache;
-            return hits;
-          },
-          listSources: () => ragService.listSources(),
+          account: this.cacheAccount(agent),
+          namespace:
+            (await this.accountDirectory?.ragNamespaceOf(agent.ownerId)) ?? '',
         }
       : undefined;
+    const rag =
+      ragService && ragScope
+        ? {
+            search: async (query: string, topK?: number) => {
+              const { hits, cache } = await ragService.searchWithSource(
+                ragScope,
+                query,
+                topK,
+              );
+              actCache = cache;
+              return hits;
+            },
+            listSources: () => ragService.listSources(ragScope),
+          }
+        : undefined;
 
     const outcome = await runAgentLoop({
       objective: prompt,
@@ -743,6 +773,11 @@ export class AgentRuntimeService {
       const target = await this.agentsRepository.findById(targetId);
       if (!target || target.status !== 'active') {
         this.logger.warn(`${label} skipped: target missing or not active`);
+        return;
+      }
+      // A chain never crosses accounts, even if the data was edited by hand (spec 016, CA8).
+      if (target.ownerId !== agent.ownerId) {
+        this.logger.warn(`${label} skipped: target belongs to another account`);
         return;
       }
       await this.execute(target, 'agent', output, {

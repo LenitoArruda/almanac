@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { AgentRuntimeService } from './agent-runtime.service.js';
 import { AgentsService } from './agents.service.js';
+import { Public, SkipOriginCheck } from '../auth/decorators.js';
 
 @Controller('webhooks/agents')
 export class AgentWebhooksController {
@@ -16,6 +17,10 @@ export class AgentWebhooksController {
     private readonly agentRuntimeService: AgentRuntimeService,
   ) {}
 
+  // The one route that needs no session: external systems call it with the secret
+  // token in the URL (spec 016, CA7). The run belongs to the agent's account.
+  @Public()
+  @SkipOriginCheck()
   @Post(':token')
   @HttpCode(202)
   async trigger(

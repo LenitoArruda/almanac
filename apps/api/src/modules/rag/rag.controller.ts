@@ -16,6 +16,8 @@ import {
   Catch,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
+import type { AccountPrincipal } from '../auth/auth.types.js';
+import { CurrentAccount } from '../auth/decorators.js';
 import { z } from 'zod';
 import { RAG_LIMITS } from './rag.config.js';
 import {
@@ -26,6 +28,7 @@ import {
 import {
   RagService,
   type FileResult,
+  type RagScope,
   type UploadedFileInput,
 } from './rag.service.js';
 import type { DocumentRecord } from './vector-store.js';
@@ -79,20 +82,32 @@ export class RagExceptionFilter implements ExceptionFilter {
 // Hard transport cap (aborts the whole upload); the 10 MB rule is applied per file.
 const UPLOAD_HARD_LIMIT = 50 * 1024 * 1024;
 
+/** The documents of the signed-in account only (spec 016, CA9). */
+function scopeOf(account: AccountPrincipal): RagScope {
+  return { account: account.id, namespace: account.ragNamespace };
+}
+
 @Controller('rag')
 @UseFilters(RagExceptionFilter)
 export class RagController {
   constructor(private readonly ragService: RagService) {}
 
   @Post('texts')
-  async createText(@Body() body: unknown): Promise<DocumentRecord> {
+  async createText(
+    @CurrentAccount() account: AccountPrincipal,
+    @Body() body: unknown,
+  ): Promise<DocumentRecord> {
     const parsed = textSchema.safeParse(body);
     if (!parsed.success) {
       throw new BadRequestException(
         parsed.error.issues[0]?.message ?? 'Invalid text.',
       );
     }
-    return this.ragService.ingestText(parsed.data.title, parsed.data.text);
+    return this.ragService.ingestText(
+      scopeOf(account),
+      parsed.data.title,
+      parsed.data.text,
+    );
   }
 
   @Post('files')
@@ -102,22 +117,28 @@ export class RagController {
     }),
   )
   async createFiles(
+    @CurrentAccount() account: AccountPrincipal,
     @UploadedFiles() files: UploadedFileInput[] | undefined,
   ): Promise<{ results: FileResult[] }> {
     if (!files || files.length === 0) {
       throw new BadRequestException('Select at least one file.');
     }
-    return { results: await this.ragService.ingestFiles(files) };
+    return {
+      results: await this.ragService.ingestFiles(scopeOf(account), files),
+    };
   }
 
   @Get('documents')
-  list(): Promise<DocumentRecord[]> {
-    return this.ragService.list();
+  list(@CurrentAccount() account: AccountPrincipal): Promise<DocumentRecord[]> {
+    return this.ragService.list(scopeOf(account));
   }
 
   @Delete('documents/:id')
   @HttpCode(204)
-  async remove(@Param('id') id: string): Promise<void> {
-    await this.ragService.remove(id);
+  async remove(
+    @CurrentAccount() account: AccountPrincipal,
+    @Param('id') id: string,
+  ): Promise<void> {
+    await this.ragService.remove(scopeOf(account), id);
   }
 }

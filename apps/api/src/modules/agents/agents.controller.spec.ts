@@ -12,11 +12,26 @@ import { AgentsService } from './agents.service.js';
 import { AgentsRepository } from './agents.repository.js';
 import { AgentTriggerService } from './agent-trigger.service.js';
 import { AgentRuntimeService } from './agent-runtime.service.js';
+import type { AccountPrincipal } from '../auth/auth.types.js';
+import { SecurityLog } from '../auth/security-log.js';
 import type { AgentRecord } from './agent.types.js';
+
+const OWNER = '99999999-9999-4999-8999-999999999999';
+const OTHER_OWNER = '88888888-8888-4888-8888-888888888888';
+// Stands in for the global AuthGuard, which these tests do not register.
+const ACCOUNTS: Record<string, AccountPrincipal> = {
+  owner: { id: OWNER, email: 'owner@example.com', ragNamespace: 'ns-owner' },
+  other: {
+    id: OTHER_OWNER,
+    email: 'other@example.com',
+    ragNamespace: 'ns-other',
+  },
+};
 
 function makeRecord(overrides: Partial<AgentRecord> = {}): AgentRecord {
   return {
     id: '11111111-1111-4111-8111-111111111111',
+    ownerId: OWNER,
     name: 'My Agent',
     description: null,
     instructions: 'You are helpful',
@@ -38,7 +53,7 @@ describe('AgentsController (integration)', () => {
   let app: INestApplication<App>;
   let repository: {
     create: ReturnType<typeof vi.fn>;
-    findAll: ReturnType<typeof vi.fn>;
+    findAllByOwner: ReturnType<typeof vi.fn>;
     findById: ReturnType<typeof vi.fn>;
     findByWebhookToken: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
@@ -48,6 +63,7 @@ describe('AgentsController (integration)', () => {
     syncAgentTriggers: ReturnType<typeof vi.fn>;
     removeAgentTriggers: ReturnType<typeof vi.fn>;
   };
+  let securityLog: { event: ReturnType<typeof vi.fn> };
   let runsRepository: { findByAgent: ReturnType<typeof vi.fn> };
   let runtimeService: {
     invoke: ReturnType<typeof vi.fn>;
@@ -59,7 +75,7 @@ describe('AgentsController (integration)', () => {
   beforeEach(async () => {
     repository = {
       create: vi.fn(),
-      findAll: vi.fn(),
+      findAllByOwner: vi.fn(),
       findById: vi.fn(),
       findByWebhookToken: vi.fn(),
       update: vi.fn(),
@@ -69,6 +85,7 @@ describe('AgentsController (integration)', () => {
       syncAgentTriggers: vi.fn(),
       removeAgentTriggers: vi.fn(),
     };
+    securityLog = { event: vi.fn() };
     runsRepository = { findByAgent: vi.fn() };
     runtimeService = {
       invoke: vi.fn().mockResolvedValue(undefined),
@@ -90,10 +107,24 @@ describe('AgentsController (integration)', () => {
         { provide: AgentRunsRepository, useValue: runsRepository },
         { provide: AgentTriggerService, useValue: triggerService },
         { provide: AgentRuntimeService, useValue: runtimeService },
+        { provide: SecurityLog, useValue: securityLog },
       ],
     }).compile();
 
     app = moduleRef.createNestApplication();
+    app.use(
+      (
+        req: {
+          headers: Record<string, string | undefined>;
+          account?: AccountPrincipal;
+        },
+        _res: unknown,
+        next: () => void,
+      ) => {
+        req.account = ACCOUNTS[req.headers['x-test-account'] ?? 'owner'];
+        next();
+      },
+    );
     await app.init();
   });
 
@@ -215,6 +246,7 @@ describe('AgentsController (integration)', () => {
     expect(runtimeService.reject).toHaveBeenCalledWith(
       expect.anything(),
       '22222222-2222-4222-8222-222222222222',
+      OWNER,
       'no',
     );
 
@@ -310,6 +342,7 @@ describe('AgentsController (integration)', () => {
   });
 
   it('DELETE /agents/:id removes agent', async () => {
+    repository.findById.mockResolvedValue(makeRecord());
     repository.delete.mockResolvedValue(makeRecord());
 
     await request(app.getHttpServer())
@@ -344,5 +377,83 @@ describe('AgentsController (integration)', () => {
       .post('/webhooks/agents/unknown')
       .send({})
       .expect(404);
+  });
+  describe('account isolation (spec 016)', () => {
+    const idA = '11111111-1111-4111-8111-111111111111';
+    const runId = '22222222-2222-4222-8222-222222222222';
+    const foreign = () =>
+      makeRecord({ ownerId: OTHER_OWNER, status: 'active' });
+
+    it('GET /agents lists only the agents of the authenticated account', async () => {
+      repository.findAllByOwner.mockResolvedValue([makeRecord()]);
+      const response = await request(app.getHttpServer())
+        .get('/agents')
+        .expect(200);
+      expect(response.body).toHaveLength(1);
+      expect(repository.findAllByOwner).toHaveBeenCalledWith(OWNER);
+      const other = await request(app.getHttpServer())
+        .get('/agents')
+        .set('x-test-account', 'other')
+        .expect(200);
+      expect(other.body).toHaveLength(1);
+      expect(repository.findAllByOwner).toHaveBeenLastCalledWith(OTHER_OWNER);
+    });
+
+    it('POST /agents creates the agent owned by the authenticated account', async () => {
+      repository.create.mockResolvedValue(makeRecord());
+      await request(app.getHttpServer())
+        .post('/agents')
+        .send({ name: 'A', instructions: 'i' })
+        .expect(201);
+      expect(repository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ ownerId: OWNER }),
+      );
+    });
+
+    it('answers 404 for every route on an agent of another account', async () => {
+      repository.findById.mockResolvedValue(foreign());
+      const http = () => request(app.getHttpServer());
+      await http().get(`/agents/${idA}`).expect(404);
+      await http().patch(`/agents/${idA}`).send({ name: 'Hijack' }).expect(404);
+      await http().delete(`/agents/${idA}`).expect(404);
+      await http().post(`/agents/${idA}/run`).send({ input: 'x' }).expect(404);
+      await http().get(`/agents/${idA}/runs`).expect(404);
+      await http().post(`/agents/${idA}/runs/${runId}/approve`).expect(404);
+      await http().post(`/agents/${idA}/runs/${runId}/reject`).expect(404);
+
+      expect(repository.update).not.toHaveBeenCalled();
+      expect(repository.delete).not.toHaveBeenCalled();
+      expect(runtimeService.run).not.toHaveBeenCalled();
+      expect(runtimeService.approve).not.toHaveBeenCalled();
+      expect(runtimeService.reject).not.toHaveBeenCalled();
+      expect(runsRepository.findByAgent).not.toHaveBeenCalled();
+      expect(securityLog.event).toHaveBeenCalledWith('cross_account_access', {
+        accountId: OWNER,
+      });
+    });
+
+    it('the owner of that agent can still reach it', async () => {
+      repository.findById.mockResolvedValue(foreign());
+      await request(app.getHttpServer())
+        .get(`/agents/${idA}`)
+        .set('x-test-account', 'other')
+        .expect(200);
+    });
+
+    it('the webhook needs no account and runs the agent as it is stored', async () => {
+      const record = makeRecord({
+        ownerId: OTHER_OWNER,
+        trigger: { webhook: { enabled: true, token: 'secret-token' } },
+      });
+      repository.findByWebhookToken.mockResolvedValue(record);
+      await request(app.getHttpServer())
+        .post('/webhooks/agents/secret-token')
+        .send({})
+        .expect(202);
+      expect(runtimeService.invoke).toHaveBeenCalledWith(
+        record,
+        expect.objectContaining({ source: 'webhook' }),
+      );
+    });
   });
 });

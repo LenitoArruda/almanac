@@ -39,7 +39,7 @@ Ao final desta entrega:
 
 - Aprovar cada tool individualmente durante a execução (granularidade por ação); depois da aprovação do plano a execução segue livre.
 - Editar o plano antes de aprovar, ou pedir revisão com feedback para gerar um plano novo no mesmo run (rejeitar e iniciar novo run cumpre esse papel).
-- Autenticação e papéis (quem pode aprovar): o produto não tem usuários hoje; qualquer pessoa com acesso ao console pode decidir (ver decisão aberta 2).
+- Autenticação e papéis (quem pode aprovar): o produto não tem usuários hoje; qualquer pessoa com acesso ao console pode decidir (ver decisão aberta 2). **Atualização (spec 016):** passou a haver contas; só a conta dona do agente pode aprovar/rejeitar e a decisão registra a conta. Papéis (quem, dentro da conta, pode aprovar) continuam fora de escopo.
 - Notificações (e-mail, push, Slack) de que há aprovação pendente; expiração automática de pedidos pendentes; aprovação em lote.
 - Cancelar um run em andamento depois de aprovado.
 - Garantia de que a execução siga o plano à risca: o plano orienta, mas não restringe tools nem argumentos nesta versão (ver decisão aberta 1).

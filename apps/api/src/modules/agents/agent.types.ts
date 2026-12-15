@@ -42,6 +42,8 @@ export type AgentRecord = {
   executionMode: ExecutionMode;
   maxIterations: number;
   requiresApproval: boolean;
+  /** Owning account; null only for agents created before accounts existed (spec 016). */
+  ownerId: string | null;
   createdAt: Date;
   updatedAt: Date;
 };

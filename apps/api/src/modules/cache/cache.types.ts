@@ -6,7 +6,10 @@ export type CacheScope = (typeof CACHE_SCOPES)[number];
 export type CacheSource = 'redis' | 'postgres' | 'origin';
 export type CacheLayerName = Exclude<CacheSource, 'origin'>;
 
-/** One storage layer. Implementations may throw: the service turns that into a miss. */
+/**
+ * One storage layer. Implementations may throw: the service turns that into a miss.
+ * Keys passed to a layer are `<account>:<hash>`: every entry belongs to one account (spec 016).
+ */
 export interface CacheLayer {
   readonly name: CacheLayerName;
   get(scope: CacheScope, key: string): Promise<string | null>;
@@ -16,9 +19,9 @@ export interface CacheLayer {
     value: string,
     ttlSeconds: number,
   ): Promise<void>;
-  /** Removes entries (all, or one scope) and returns how many. */
-  clear(scope?: CacheScope): Promise<number>;
-  /** Active entries, when the layer can tell cheaply. */
-  size(): Promise<number | null>;
+  /** Removes the entries of one account (all scopes, or one) and returns how many. */
+  clear(account: string, scope?: CacheScope): Promise<number>;
+  /** Active entries of one account, when the layer can tell cheaply. */
+  size(account: string): Promise<number | null>;
   isAvailable(): boolean;
 }

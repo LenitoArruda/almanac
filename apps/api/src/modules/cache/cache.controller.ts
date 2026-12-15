@@ -6,6 +6,8 @@ import {
   Query,
 } from '@nestjs/common';
 import { z } from 'zod';
+import type { AccountPrincipal } from '../auth/auth.types.js';
+import { CurrentAccount } from '../auth/decorators.js';
 import { CacheService, type CacheStats } from './cache.service.js';
 import { CACHE_SCOPES } from './cache.types.js';
 
@@ -16,19 +18,22 @@ export class CacheController {
   constructor(private readonly cache: CacheService) {}
 
   @Get('stats')
-  stats(): Promise<CacheStats> {
-    return this.cache.snapshot();
+  stats(@CurrentAccount() account: AccountPrincipal): Promise<CacheStats> {
+    return this.cache.snapshot(account.id);
   }
 
   @Delete()
-  async clear(@Query() query: unknown) {
+  async clear(
+    @CurrentAccount() account: AccountPrincipal,
+    @Query() query: unknown,
+  ) {
     const parsed = clearQuerySchema.safeParse(query);
     if (!parsed.success) {
       throw new BadRequestException(
         `scope must be one of: ${CACHE_SCOPES.join(', ')}.`,
       );
     }
-    const removed = await this.cache.clear(parsed.data.scope);
+    const removed = await this.cache.clear(account.id, parsed.data.scope);
     return { removed };
   }
 }

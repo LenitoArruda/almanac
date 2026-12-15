@@ -26,17 +26,26 @@ export type ChunkMatch = {
   text: string;
 };
 
+/**
+ * Every operation is scoped to a namespace: one per account (spec 016), so an
+ * account never reads, lists or deletes another's documents. The empty
+ * namespace is the database's default one, where the pre-accounts documents live.
+ */
 export interface VectorStore {
   /** Throws RagUnavailableError when the database cannot be reached. */
   ping(): Promise<void>;
   totalVectors(): Promise<number>;
-  upsert(records: VectorRecord[]): Promise<void>;
-  deleteIds(ids: string[]): Promise<void>;
+  upsert(namespace: string, records: VectorRecord[]): Promise<void>;
+  deleteIds(namespace: string, ids: string[]): Promise<void>;
   /** Nearest chunk records (never document manifests) to the query vector. */
-  searchChunks(vector: number[], topK: number): Promise<ChunkMatch[]>;
+  searchChunks(
+    namespace: string,
+    vector: number[],
+    topK: number,
+  ): Promise<ChunkMatch[]>;
   /** Ids of the records whose id starts with the prefix. */
-  listIds(prefix: string): Promise<string[]>;
-  listDocuments(): Promise<DocumentRecord[]>;
+  listIds(namespace: string, prefix: string): Promise<string[]>;
+  listDocuments(namespace: string): Promise<DocumentRecord[]>;
 }
 
 const API_VERSION = '2025-01';
@@ -47,6 +56,11 @@ const UPSERT_BATCH = 25;
 const DELETE_BATCH = 1000;
 const FETCH_BATCH = 50;
 const UNAVAILABLE = 'The vector database is not available.';
+
+/** The default namespace is selected by omitting the parameter. */
+function inNamespace(namespace: string): { namespace?: string } {
+  return namespace ? { namespace } : {};
+}
 
 const documentMetadata = z.object({
   kind: z.literal('document'),
@@ -172,27 +186,37 @@ export class PineconeVectorStore implements VectorStore {
     return body.success ? body.data.totalVectorCount : 0;
   }
 
-  async upsert(records: VectorRecord[]): Promise<void> {
+  async upsert(namespace: string, records: VectorRecord[]): Promise<void> {
     for (let i = 0; i < records.length; i += UPSERT_BATCH) {
       const response = await this.data('/vectors/upsert', {
         method: 'POST',
-        body: JSON.stringify({ vectors: records.slice(i, i + UPSERT_BATCH) }),
+        body: JSON.stringify({
+          vectors: records.slice(i, i + UPSERT_BATCH),
+          ...inNamespace(namespace),
+        }),
       });
       if (!response.ok)
         throw new RagUnavailableError('vector-database', UNAVAILABLE);
     }
   }
 
-  async deleteIds(ids: string[]): Promise<void> {
+  async deleteIds(namespace: string, ids: string[]): Promise<void> {
     for (let i = 0; i < ids.length; i += DELETE_BATCH) {
       await this.data('/vectors/delete', {
         method: 'POST',
-        body: JSON.stringify({ ids: ids.slice(i, i + DELETE_BATCH) }),
+        body: JSON.stringify({
+          ids: ids.slice(i, i + DELETE_BATCH),
+          ...inNamespace(namespace),
+        }),
       });
     }
   }
 
-  async searchChunks(vector: number[], topK: number): Promise<ChunkMatch[]> {
+  async searchChunks(
+    namespace: string,
+    vector: number[],
+    topK: number,
+  ): Promise<ChunkMatch[]> {
     const response = await this.data('/query', {
       method: 'POST',
       body: JSON.stringify({
@@ -200,6 +224,7 @@ export class PineconeVectorStore implements VectorStore {
         topK,
         includeMetadata: true,
         filter: { kind: { $eq: 'chunk' } },
+        ...inNamespace(namespace),
       }),
     });
     if (!response.ok) return [];
@@ -228,11 +253,12 @@ export class PineconeVectorStore implements VectorStore {
     }));
   }
 
-  async listIds(prefix: string): Promise<string[]> {
+  async listIds(namespace: string, prefix: string): Promise<string[]> {
     const ids: string[] = [];
     let token: string | undefined;
     do {
       const query = new URLSearchParams({ prefix, limit: '100' });
+      if (namespace) query.set('namespace', namespace);
       if (token) query.set('paginationToken', token);
       const response = await this.data(`/vectors/list?${query.toString()}`);
       if (!response.ok) return [];
@@ -248,11 +274,12 @@ export class PineconeVectorStore implements VectorStore {
     return ids;
   }
 
-  async listDocuments(): Promise<DocumentRecord[]> {
-    const ids = await this.listIds('doc:');
+  async listDocuments(namespace: string): Promise<DocumentRecord[]> {
+    const ids = await this.listIds(namespace, 'doc:');
     const documents: DocumentRecord[] = [];
     for (let i = 0; i < ids.length; i += FETCH_BATCH) {
       const query = new URLSearchParams();
+      if (namespace) query.set('namespace', namespace);
       for (const id of ids.slice(i, i + FETCH_BATCH)) query.append('ids', id);
       const response = await this.data(`/vectors/fetch?${query.toString()}`);
       if (!response.ok) continue;

@@ -1,0 +1,33 @@
+import { Injectable, Logger } from '@nestjs/common';
+
+export type SecurityEventType =
+  | 'login_failed'
+  | 'login_locked'
+  | 'signup_rate_limited'
+  | 'access_denied'
+  | 'origin_rejected'
+  | 'cross_account_access';
+
+/**
+ * Fields are deliberately a closed set: never a password, token, webhook token,
+ * email or content of an agent (spec 016, CA13).
+ */
+export type SecurityEventFields = {
+  accountId?: string;
+  method?: string;
+  /** The route pattern (e.g. `/agents/:id`), never the real URL. */
+  route?: string;
+  reason?: string;
+};
+
+/** Security events as structured log lines. */
+@Injectable()
+export class SecurityLog {
+  private readonly logger = new Logger('Security');
+
+  event(type: SecurityEventType, fields: SecurityEventFields = {}): void {
+    this.logger.warn(
+      JSON.stringify({ event: type, at: new Date().toISOString(), ...fields }),
+    );
+  }
+}

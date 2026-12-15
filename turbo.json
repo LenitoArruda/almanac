@@ -21,6 +21,12 @@
     "OBSERVE_APP_KEY",
     "OBSERVE_APP_SECRET",
     "WEB_ORIGIN",
+    "AUTH_SESSION_TTL_HOURS",
+    "AUTH_LOGIN_MAX_FAILURES",
+    "AUTH_LOGIN_WINDOW_MINUTES",
+    "AUTH_LOGIN_LOCK_MINUTES",
+    "AUTH_SIGNUP_MAX_PER_HOUR",
+    "COOKIE_SAMESITE",
     "VITE_API_URL"
   ],
   "tasks": {
@@ -44,6 +50,9 @@
       "persistent": true
     },
     "test:e2e": {
+      "cache": false
+    },
+    "evals": {
       "cache": false
     },
     "dev": {

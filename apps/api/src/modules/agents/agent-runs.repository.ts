@@ -214,14 +214,15 @@ export class AgentRunsRepository {
    * Atomically takes a pending run for execution. Returns false when it is no
    * longer `awaiting_approval`, so two approvals never run it twice.
    */
-  async claimApproval(id: string): Promise<boolean> {
+  async claimApproval(id: string, decidedBy: string): Promise<boolean> {
     const result = await this.pool.query(
       `
         UPDATE agent_runs
-        SET status = 'running', approval_decision = 'approved', decided_at = NOW()
+        SET status = 'running', approval_decision = 'approved', decided_at = NOW(),
+            decided_by = $2
         WHERE id = $1 AND status = 'awaiting_approval'
       `,
-      [id],
+      [id, decidedBy],
     );
     return (result.rowCount ?? 0) > 0;
   }
@@ -231,16 +232,18 @@ export class AgentRunsRepository {
     id: string,
     reason: string | null,
     transition: RunTransition,
+    decidedBy: string,
   ): Promise<boolean> {
     const result = await this.pool.query(
       `
         UPDATE agent_runs
         SET status = 'rejected', state = 'rejected', approval_decision = 'rejected',
             decided_at = NOW(), rejection_reason = $2,
-            transitions = transitions || $3::jsonb
+            transitions = transitions || $3::jsonb,
+            decided_by = $4
         WHERE id = $1 AND status = 'awaiting_approval'
       `,
-      [id, reason, JSON.stringify([transition])],
+      [id, reason, JSON.stringify([transition]), decidedBy],
     );
     return (result.rowCount ?? 0) > 0;
   }

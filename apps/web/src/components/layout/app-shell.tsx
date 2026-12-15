@@ -1,6 +1,16 @@
-import { BookOpen, Bot, Clock, Menu, Plus, Webhook } from "lucide-react";
+import {
+  BookOpen,
+  Bot,
+  Clock,
+  LogOut,
+  Menu,
+  Plus,
+  Webhook,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
+import { toast } from "sonner";
+import { useAuth } from "@/components/auth/auth-context";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -115,6 +125,64 @@ function MainNav() {
   );
 }
 
+/** Ends the session on the API, then the auth provider drops all in-memory account data. */
+function useSignOut() {
+  const { signOut } = useAuth();
+  const [pending, setPending] = useState(false);
+
+  async function run() {
+    if (pending) return;
+    setPending(true);
+    try {
+      await signOut();
+    } catch {
+      // The session is still valid on the API, so stay signed in and say so.
+      toast.error("Could not sign out. Try again.");
+      setPending(false);
+    }
+  }
+  return { pending, run };
+}
+
+function AccountBlock() {
+  const { user } = useAuth();
+  const { pending, run } = useSignOut();
+
+  return (
+    <div className="space-y-2 border-t border-line pt-4">
+      <p className="text-xs text-muted">Signed in as</p>
+      <p className="truncate text-sm" title={user?.email}>
+        {user?.email}
+      </p>
+      <Button
+        variant="secondary"
+        className="min-h-8 w-full px-2.5"
+        disabled={pending}
+        onClick={() => void run()}
+      >
+        <LogOut aria-hidden="true" className="size-4" />
+        Sign out
+      </Button>
+    </div>
+  );
+}
+
+/** Quick access on small screens, where the account block lives inside the menu drawer. */
+function HeaderSignOut() {
+  const { pending, run } = useSignOut();
+  return (
+    <Button
+      variant="secondary"
+      size="icon"
+      aria-label="Sign out"
+      disabled={pending}
+      onClick={() => void run()}
+    >
+      <LogOut aria-hidden="true" className="size-4" />
+    </Button>
+  );
+}
+
 function Brand() {
   return (
     <Link to="/agents" aria-label="Almanac home">
@@ -142,12 +210,14 @@ export function AppShell() {
         </div>
         <MainNav />
         <AgentIndex />
+        <AccountBlock />
       </aside>
 
       <header className="flex items-center justify-between border-b border-line px-4 py-3 lg:hidden">
         <Brand />
         <div className="flex items-center gap-2">
           <ThemeToggle />
+          <HeaderSignOut />
           <Dialog open={drawerOpen} onOpenChange={setDrawerOpen}>
             <DialogTrigger asChild>
               <Button variant="secondary" size="icon" aria-label="Open menu">
@@ -164,6 +234,7 @@ export function AppShell() {
               <div className="flex min-h-0 flex-1 flex-col gap-6">
                 <MainNav />
                 <AgentIndex />
+                <AccountBlock />
               </div>
             </DialogContent>
           </Dialog>

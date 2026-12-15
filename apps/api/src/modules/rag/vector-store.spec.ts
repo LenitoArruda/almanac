@@ -90,7 +90,7 @@ describe('PineconeVectorStore (spec 013)', () => {
         .mockResolvedValueOnce(json({ host: 'localhost:5082' }, 201)) // create
         .mockResolvedValueOnce(json({ vectors: [] })); // list on the new host
       await store.ping();
-      expect(await store.listIds('doc:')).toEqual([]);
+      expect(await store.listIds('', 'doc:')).toEqual([]);
       expect(calls().map(([, url]) => url)).toContain(
         'http://localhost:5082/vectors/list?prefix=doc%3A&limit=100',
       );
@@ -104,7 +104,7 @@ describe('PineconeVectorStore (spec 013)', () => {
         .mockResolvedValueOnce(json({ host: 'localhost:5082' }, 201)) // create
         .mockResolvedValueOnce(json({ vectors: [] })); // list on the new host
       await store.ping();
-      expect(await store.listIds('doc:')).toEqual([]);
+      expect(await store.listIds('', 'doc:')).toEqual([]);
     });
 
     it('gives up with RagUnavailableError when the database stays down', async () => {
@@ -112,7 +112,7 @@ describe('PineconeVectorStore (spec 013)', () => {
         .mockResolvedValueOnce(json({ host: 'localhost:5081' }))
         .mockRejectedValue(new Error('connect ECONNREFUSED'));
       await store.ping();
-      await expect(store.listIds('doc:')).rejects.toBeInstanceOf(
+      await expect(store.listIds('', 'doc:')).rejects.toBeInstanceOf(
         RagUnavailableError,
       );
       // 1 describe + 1 failed call + 1 failed re-resolve: no endless retrying.
@@ -134,7 +134,7 @@ describe('PineconeVectorStore (spec 013)', () => {
       values: Array.from({ length: 1536 }, () => Math.random() - 0.5),
       metadata: { kind: 'chunk', text: 'é'.repeat(1000) },
     }));
-    await store.upsert(records);
+    await store.upsert('', records);
 
     const bodies = fetchMock.mock.calls
       .filter(([url]) => String(url).endsWith('/vectors/upsert'))
@@ -152,7 +152,7 @@ describe('PineconeVectorStore (spec 013)', () => {
       .mockResolvedValueOnce(json({ host: 'localhost:5081' }))
       .mockResolvedValueOnce(json({}, 500));
     await expect(
-      store.upsert([{ id: 'a', values: [1], metadata: {} }]),
+      store.upsert('', [{ id: 'a', values: [1], metadata: {} }]),
     ).rejects.toBeInstanceOf(RagUnavailableError);
   });
 
@@ -163,7 +163,7 @@ describe('PineconeVectorStore (spec 013)', () => {
         json({ vectors: [{ id: 'doc:1' }], pagination: { next: 'tok' } }),
       )
       .mockResolvedValueOnce(json({ vectors: [{ id: 'doc:2' }] }));
-    expect(await store.listIds('doc:')).toEqual(['doc:1', 'doc:2']);
+    expect(await store.listIds('', 'doc:')).toEqual(['doc:1', 'doc:2']);
     expect(String(fetchMock.mock.calls[2]?.[0])).toContain(
       'paginationToken=tok',
     );
@@ -196,7 +196,7 @@ describe('PineconeVectorStore (spec 013)', () => {
           },
         }),
       );
-    const documents = await store.listDocuments();
+    const documents = await store.listDocuments('');
     expect(documents.map((d) => d.id)).toEqual(['b', 'a']);
   });
 
@@ -215,9 +215,88 @@ describe('PineconeVectorStore (spec 013)', () => {
           : json({}),
       ),
     );
-    await store.deleteIds(Array.from({ length: 2500 }, (_, i) => `id${i}`));
+    await store.deleteIds(
+      '',
+      Array.from({ length: 2500 }, (_, i) => `id${i}`),
+    );
     expect(
       calls().filter(([, url]) => url.endsWith('/vectors/delete')),
     ).toHaveLength(3);
+  });
+  describe('namespaces (spec 016)', () => {
+    // Resolves the index host, then answers every data call with `data`.
+    const ready = (data: unknown = {}) =>
+      fetchMock.mockImplementation((url: string) =>
+        Promise.resolve(
+          String(url).includes('/indexes')
+            ? json({ host: 'localhost:5081' })
+            : json(data),
+        ),
+      );
+    const dataCalls = () =>
+      fetchMock.mock.calls.filter(([url]) => !String(url).includes('/indexes'));
+    const bodyOf = (call: unknown[]) =>
+      JSON.parse((call[1] as RequestInit).body as string) as Record<
+        string,
+        unknown
+      >;
+
+    it('sends the namespace on upsert, delete and query for a non-empty one', async () => {
+      ready({ matches: [] });
+      await store.upsert('ns-a', [{ id: 'a', values: [1], metadata: {} }]);
+      await store.deleteIds('ns-a', ['a']);
+      await store.searchChunks('ns-a', [1], 3);
+      const [upsert, del, query] = dataCalls();
+      expect(String(upsert?.[0])).toMatch(/\/vectors\/upsert$/);
+      expect(bodyOf(upsert!).namespace).toBe('ns-a');
+      expect(String(del?.[0])).toMatch(/\/vectors\/delete$/);
+      expect(bodyOf(del!).namespace).toBe('ns-a');
+      expect(String(query?.[0])).toMatch(/\/query$/);
+      expect(bodyOf(query!)).toMatchObject({
+        namespace: 'ns-a',
+        filter: { kind: { $eq: 'chunk' } },
+      });
+    });
+
+    it('omits the namespace for the default one, keeping the old request shapes', async () => {
+      ready({ matches: [] });
+      await store.upsert('', [{ id: 'a', values: [1], metadata: {} }]);
+      await store.deleteIds('', ['a']);
+      await store.searchChunks('', [1], 3);
+      for (const call of dataCalls()) {
+        expect(bodyOf(call)).not.toHaveProperty('namespace');
+      }
+      expect(bodyOf(dataCalls()[0]!)).toEqual({
+        vectors: [{ id: 'a', values: [1], metadata: {} }],
+      });
+    });
+
+    it('lists and fetches inside the namespace, and omits it for the default one', async () => {
+      ready({ vectors: [{ id: 'doc:1' }] });
+      await store.listIds('ns-a', 'doc:');
+      await store.listIds('', 'doc:');
+      const [scoped, plain] = dataCalls().map(
+        ([url]) => new URL(String(url)).searchParams,
+      );
+      expect(scoped?.get('namespace')).toBe('ns-a');
+      expect(scoped?.get('prefix')).toBe('doc:');
+      expect(plain?.has('namespace')).toBe(false);
+    });
+
+    it('fetches manifests from the same namespace it listed', async () => {
+      fetchMock
+        .mockResolvedValueOnce(json({ host: 'localhost:5081' }))
+        .mockResolvedValueOnce(json({ vectors: [{ id: 'doc:a' }] })) // list
+        .mockResolvedValueOnce(json({ vectors: {} })); // fetch
+      await store.listDocuments('ns-a');
+      const [list, fetched] = dataCalls();
+      expect(new URL(String(list?.[0])).searchParams.get('namespace')).toBe(
+        'ns-a',
+      );
+      const fetchUrl = new URL(String(fetched?.[0]));
+      expect(fetchUrl.pathname).toBe('/vectors/fetch');
+      expect(fetchUrl.searchParams.get('namespace')).toBe('ns-a');
+      expect(fetchUrl.searchParams.getAll('ids')).toEqual(['doc:a']);
+    });
   });
 });

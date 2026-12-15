@@ -16,8 +16,12 @@ vi.mock('@mastra/core/agent', () => ({
 
 const { AgentRuntimeService } = await import('./agent-runtime.service.js');
 
+const OWNER = '99999999-9999-4999-8999-999999999999';
+const OTHER_OWNER = '88888888-8888-4888-8888-888888888888';
+
 const base: AgentRecord = {
   id: '11111111-1111-4111-8111-111111111111',
+  ownerId: OWNER,
   name: 'A',
   description: null,
   instructions: 'be brief',
@@ -31,7 +35,7 @@ const base: AgentRecord = {
   requiresApproval: false,
   createdAt: new Date(),
   updatedAt: new Date(),
-} as AgentRecord;
+};
 
 describe('AgentRuntimeService cache (spec 014)', () => {
   let repository: {
@@ -150,7 +154,11 @@ describe('AgentRuntimeService cache (spec 014)', () => {
       new FakeEmbedder(),
       parts.cache,
     );
-    await rag.ingestText('Notes', 'The cat sat on the mat.');
+    await rag.ingestText(
+      { account: OWNER, namespace: '' },
+      'Notes',
+      'The cat sat on the mat.',
+    );
     const ragAgent = {
       ...base,
       executionMode: 'loop' as const,
@@ -181,5 +189,89 @@ describe('AgentRuntimeService cache (spec 014)', () => {
     await svc.run(ragAgent, 'find the cat please', [], 'c2');
     const observing = lastTransitions().find((t) => t.to === 'observing');
     expect(observing?.cache).toBe('redis');
+  });
+  it('partitions the llm cache by the account of the agent (spec 016, CA7)', async () => {
+    generate.mockResolvedValue({ text: 'x' });
+    const spy = vi.spyOn(parts.cache, 'getOrCompute');
+
+    await service.run(base, 'hi');
+    expect(spy.mock.calls[0]?.[0]).toBe('llm');
+    expect(spy.mock.calls[0]?.[1]).toBe(OWNER);
+
+    // an identical agent of another account does not read the first one's entry
+    const second = await service.run({ ...base, ownerId: OTHER_OWNER }, 'hi');
+    expect(second).toBe('x');
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect(spy.mock.calls.at(-1)?.[1]).toBe(OTHER_OWNER);
+
+    // while the same account is still served from its cache
+    await service.run(base, 'hi');
+    expect(generate).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares one llm cache partition between agents that have no owner yet', async () => {
+    generate.mockResolvedValue({ text: 'x' });
+    const spy = vi.spyOn(parts.cache, 'getOrCompute');
+    await service.run({ ...base, ownerId: null }, 'hi');
+    expect(spy.mock.calls[0]?.[1]).toBe('legacy');
+    await service.run({ ...base, ownerId: null }, 'hi');
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not serve a cached rag.search to an agent of another account (spec 016, CA7)', async () => {
+    const store = new FakeVectorStore();
+    const rag = new RagService(
+      readRagConfig({}),
+      store,
+      new FakeEmbedder(),
+      parts.cache,
+    );
+    const directory = {
+      ragNamespaceOf: (accountId: string | null) =>
+        Promise.resolve(accountId === OTHER_OWNER ? 'ns-other' : ''),
+    };
+    const svc = new AgentRuntimeService(
+      repository as never,
+      { findById: vi.fn() } as never,
+      new AgentMemoryService(new FakeMemoryStore() as never) as never,
+      rag,
+      parts.cache,
+      directory as never,
+    );
+    await rag.ingestText(
+      { account: OWNER, namespace: '' },
+      'Notes',
+      'The cat sat on the mat.',
+    );
+    const search = {
+      text: JSON.stringify({
+        action: 'tool',
+        tool: 'rag.search',
+        args: { query: 'cat' },
+      }),
+    };
+    const done = { text: JSON.stringify({ action: 'final', answer: 'ok' }) };
+    const observation = () =>
+      repository.finish.mock.calls
+        .at(-1)?.[1]
+        .transitions.find((t: { to: string }) => t.to === 'observing') as {
+        cache?: string;
+        observation?: unknown;
+      };
+    const ragAgent = {
+      ...base,
+      executionMode: 'loop' as const,
+      tools: ['rag.search'],
+    };
+
+    generate.mockResolvedValueOnce(search).mockResolvedValueOnce(done);
+    await svc.run(ragAgent, 'one');
+    expect(JSON.stringify(observation())).toContain('The cat sat');
+    generate.mockResolvedValueOnce(search).mockResolvedValueOnce(done);
+    await svc.run({ ...ragAgent, ownerId: OTHER_OWNER }, 'two');
+
+    // the other account searched its own (empty) namespace: not a cache hit
+    expect(observation().cache).toBeUndefined();
+    expect(JSON.stringify(observation())).not.toContain('The cat sat');
   });
 });

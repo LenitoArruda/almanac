@@ -10,5 +10,6 @@ CREATE TABLE IF NOT EXISTS agents (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS agents_name_normalized_uq ON agents (name_normalized);
+-- Name uniqueness is per account since spec 016 (migration 012); migrations are re-applied in
+-- order, so this file must not recreate the old global index.
 CREATE UNIQUE INDEX IF NOT EXISTS agents_webhook_token_uq ON agents (webhook_token) WHERE webhook_token IS NOT NULL;

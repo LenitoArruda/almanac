@@ -26,6 +26,7 @@ import { toAgentResponse } from './agent.types.js';
 import { AgentsRepository } from './agents.repository.js';
 import { AgentTriggerService } from './agent-trigger.service.js';
 import { isKnownToolId } from '../tools/tools.registry.js';
+import { SecurityLog } from '../auth/security-log.js';
 import {
   AgentRuntimeService,
   isPendingApproval,
@@ -145,9 +146,10 @@ export class AgentsService {
     private readonly agentsRepository: AgentsRepository,
     private readonly agentTriggerService: AgentTriggerService,
     private readonly agentRuntimeService: AgentRuntimeService,
+    private readonly securityLog?: SecurityLog,
   ) {}
 
-  async create(payload: unknown): Promise<AgentResponse> {
+  async create(accountId: string, payload: unknown): Promise<AgentResponse> {
     const parsed = createAgentSchema.safeParse(payload);
     if (!parsed.success) {
       throw new BadRequestException({
@@ -163,7 +165,7 @@ export class AgentsService {
     const name = normalizeName(data.name);
     const { trigger, webhookToken } = buildTrigger(data.trigger, null);
     const id = randomUUID();
-    await this.assertChainTarget(id, trigger);
+    await this.assertChainTarget(accountId, id, trigger);
     const tools = normalizeTools(data.tools) ?? [];
     const executionMode = data.executionMode ?? 'single_shot';
     assertToolsFitMode(executionMode, tools);
@@ -171,6 +173,7 @@ export class AgentsService {
     try {
       const record = await this.agentsRepository.create({
         id,
+        ownerId: accountId,
         name,
         description: data.description?.trim() || null,
         instructions: data.instructions.trim(),
@@ -195,17 +198,21 @@ export class AgentsService {
     }
   }
 
-  async findAll(): Promise<AgentResponse[]> {
-    const records = await this.agentsRepository.findAll();
+  async findAll(accountId: string): Promise<AgentResponse[]> {
+    const records = await this.agentsRepository.findAllByOwner(accountId);
     return records.map(toAgentResponse);
   }
 
-  async findOne(id: string): Promise<AgentResponse> {
-    const record = await this.getRecordOrThrow(id);
+  async findOne(accountId: string, id: string): Promise<AgentResponse> {
+    const record = await this.getRecordOrThrow(accountId, id);
     return toAgentResponse(record);
   }
 
-  async update(id: string, payload: unknown): Promise<AgentResponse> {
+  async update(
+    accountId: string,
+    id: string,
+    payload: unknown,
+  ): Promise<AgentResponse> {
     const parsed = updateAgentSchema.safeParse(payload);
     if (!parsed.success) {
       throw new BadRequestException({
@@ -217,7 +224,7 @@ export class AgentsService {
       });
     }
 
-    const existing = await this.getRecordOrThrow(id);
+    const existing = await this.getRecordOrThrow(accountId, id);
     const data: UpdateAgentInput = parsed.data;
 
     const nextName =
@@ -236,7 +243,7 @@ export class AgentsService {
     );
 
     if (data.trigger !== undefined) {
-      await this.assertChainTarget(id, trigger);
+      await this.assertChainTarget(accountId, id, trigger);
     }
 
     const nextTools = normalizeTools(data.tools) ?? existing.tools;
@@ -277,7 +284,11 @@ export class AgentsService {
     }
   }
 
-  async run(id: string, payload: unknown): Promise<RunResult> {
+  async run(
+    accountId: string,
+    id: string,
+    payload: unknown,
+  ): Promise<RunResult> {
     const parsed = runAgentSchema.safeParse(payload);
     if (!parsed.success) {
       throw new BadRequestException({
@@ -289,7 +300,7 @@ export class AgentsService {
       });
     }
 
-    const record = await this.getRecordOrThrow(id);
+    const record = await this.getRecordOrThrow(accountId, id);
     if (record.status !== 'active') {
       throw new ConflictException('Only active agents can run');
     }
@@ -316,11 +327,21 @@ export class AgentsService {
   }
 
   /** Approves a run waiting for approval and executes it (spec 015). */
-  async approveRun(id: string, runId: string): Promise<{ output: string }> {
-    const record = await this.getRecordOrThrow(id);
+  async approveRun(
+    accountId: string,
+    id: string,
+    runId: string,
+  ): Promise<{ output: string }> {
+    const record = await this.getRecordOrThrow(accountId, id);
     this.assertRunId(runId);
     try {
-      return { output: await this.agentRuntimeService.approve(record, runId) };
+      return {
+        output: await this.agentRuntimeService.approve(
+          record,
+          runId,
+          accountId,
+        ),
+      };
     } catch (error) {
       if (error instanceof HttpException) throw error;
       // Details are logged by the runtime; never leak provider errors.
@@ -330,6 +351,7 @@ export class AgentsService {
 
   /** Rejects a run waiting for approval; nothing is executed (spec 015). */
   async rejectRun(
+    accountId: string,
     id: string,
     runId: string,
     payload: unknown,
@@ -344,9 +366,14 @@ export class AgentsService {
         })),
       });
     }
-    const record = await this.getRecordOrThrow(id);
+    const record = await this.getRecordOrThrow(accountId, id);
     this.assertRunId(runId);
-    await this.agentRuntimeService.reject(record, runId, parsed.data.reason);
+    await this.agentRuntimeService.reject(
+      record,
+      runId,
+      accountId,
+      parsed.data.reason,
+    );
     return { status: 'rejected' };
   }
 
@@ -356,8 +383,8 @@ export class AgentsService {
     }
   }
 
-  async remove(id: string): Promise<void> {
-    this.assertUuid(id);
+  async remove(accountId: string, id: string): Promise<void> {
+    await this.getRecordOrThrow(accountId, id);
     const deleted = await this.agentsRepository.delete(id);
     if (!deleted) {
       throw new NotFoundException('Agent not found');
@@ -370,8 +397,9 @@ export class AgentsService {
     return this.agentsRepository.findByWebhookToken(token);
   }
 
-  /** Validates the Agent trigger target: exists, active, not self, no cycle (spec 005). */
+  /** Validates the Agent trigger target: exists, same account, active, not self, no cycle (spec 005). */
   private async assertChainTarget(
+    accountId: string,
     selfId: string,
     trigger: AgentTrigger | null,
   ): Promise<void> {
@@ -388,7 +416,10 @@ export class AgentsService {
     const target = this.isUuid(config.agentId)
       ? await this.agentsRepository.findById(config.agentId)
       : null;
-    if (!target) return fail('Target agent not found');
+    // An agent of another account is reported exactly like a missing one.
+    if (!target || target.ownerId !== accountId) {
+      return fail('Target agent not found');
+    }
     if (target.status !== 'active') fail('Target agent must be active');
 
     const visited = new Set<string>([target.id]);
@@ -408,10 +439,18 @@ export class AgentsService {
     );
   }
 
-  private async getRecordOrThrow(id: string): Promise<AgentRecord> {
+  /** The agent of this account; an agent of another account is "not found" (spec 016, CA8). */
+  private async getRecordOrThrow(
+    accountId: string,
+    id: string,
+  ): Promise<AgentRecord> {
     this.assertUuid(id);
     const record = await this.agentsRepository.findById(id);
     if (!record) {
+      throw new NotFoundException('Agent not found');
+    }
+    if (record.ownerId !== accountId) {
+      this.securityLog?.event('cross_account_access', { accountId });
       throw new NotFoundException('Agent not found');
     }
     return record;
