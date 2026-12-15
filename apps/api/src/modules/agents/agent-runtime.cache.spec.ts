@@ -28,6 +28,7 @@ const base: AgentRecord = {
   tools: [],
   executionMode: 'single_shot',
   maxIterations: 5,
+  requiresApproval: false,
   createdAt: new Date(),
   updatedAt: new Date(),
 } as AgentRecord;

@@ -21,6 +21,7 @@ function makeRecord(overrides: Partial<AgentRecord> = {}): AgentRecord {
     tools: [],
     executionMode: 'single_shot',
     maxIterations: 5,
+    requiresApproval: false,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     ...overrides,
@@ -588,6 +589,55 @@ describe('Execution mode (spec 010)', () => {
     expect(repository.update).toHaveBeenCalledWith(
       existing.id,
       expect.objectContaining({ executionMode: 'loop', maxIterations: 7 }),
+    );
+  });
+});
+
+describe('Approval toggle (spec 015)', () => {
+  const build = () => {
+    const repository = {
+      create: vi.fn(),
+      findById: vi.fn(),
+      update: vi.fn(),
+    };
+    const service = new AgentsService(
+      repository as never,
+      { syncAgentTriggers: vi.fn(), removeAgentTriggers: vi.fn() } as never,
+      { run: vi.fn() } as never,
+    );
+    return { repository, service };
+  };
+
+  it('defaults to false and stores true when asked (CA1)', async () => {
+    const { repository, service } = build();
+    repository.create.mockResolvedValue(makeRecord());
+    await service.create({ name: 'X', instructions: 'i' });
+    expect(repository.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ requiresApproval: false }),
+    );
+    await service.create({
+      name: 'Y',
+      instructions: 'i',
+      requiresApproval: true,
+    });
+    expect(repository.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ requiresApproval: true }),
+    );
+  });
+
+  it('rejects a non-boolean value and keeps the flag on a partial update (CA1)', async () => {
+    const { repository, service } = build();
+    await expect(
+      service.create({ name: 'X', instructions: 'i', requiresApproval: 1 }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    const existing = makeRecord({ requiresApproval: true });
+    repository.findById.mockResolvedValue(existing);
+    repository.update.mockResolvedValue(existing);
+    await service.update(existing.id, { name: 'Renamed' });
+    expect(repository.update).toHaveBeenCalledWith(
+      existing.id,
+      expect.objectContaining({ requiresApproval: true }),
     );
   });
 });

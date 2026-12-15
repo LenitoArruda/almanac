@@ -1,6 +1,11 @@
 import { RagService } from '../rag/rag.service.js';
 import { CacheService } from '../cache/cache.service.js';
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { Agent } from '@mastra/core/agent';
 import { z } from 'zod';
 import type { AgentRecord, ConversationTurn } from './agent.types.js';
@@ -14,6 +19,7 @@ import { AgentsRepository } from './agents.repository.js';
 import {
   AgentRunsRepository,
   type AgentRunSource,
+  type PendingRun,
 } from './agent-runs.repository.js';
 import {
   AgentMemoryService,
@@ -29,6 +35,7 @@ import {
   type LoopObservation,
   type LoopOutcome,
   type LoopSnapshot,
+  type RunTransition,
 } from './agent-loop.js';
 
 export type AgentInvocationInput = {
@@ -41,9 +48,20 @@ const MAX_STORED_VALUE = 2000;
 const DEFAULT_MAX_ITERATIONS = 10;
 const DEFAULT_MAX_DURATION_MS = 120_000;
 const DEFAULT_CHAIN_MAX_DEPTH = 5;
+const MAX_STORED_PLAN = 10_000;
+const MAX_REJECTION_REASON = 500;
 
 /** Set when a run was started by another agent's trigger (spec 005). */
 export type RunOrigin = { agentId: string; depth: number };
+
+/** A run that stopped after planning and waits for a human decision (spec 015). */
+export type PendingApproval = { pending: true; runId: string; plan: string };
+
+export function isPendingApproval(
+  result: string | PendingApproval,
+): result is PendingApproval {
+  return typeof result !== 'string';
+}
 
 export { maskSecrets };
 
@@ -51,6 +69,11 @@ export { maskSecrets };
 export function sanitizeRunError(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
   return maskSecrets(raw).slice(0, MAX_STORED_ERROR);
+}
+
+/** The plan stored for review: secrets masked, size limited. */
+export function clipPlan(text: string): string {
+  return maskSecrets(text.trim()).slice(0, MAX_STORED_PLAN);
 }
 
 /** Serializes a value for the history: secrets masked, size limited. */
@@ -170,6 +193,50 @@ function memoryLines(memory: PerceptionMemory): string[] {
   return lines;
 }
 
+/** The plan a human approved, handed to the model as guidance (spec 015). */
+function approvedPlanSection(plan: string): string {
+  return `APPROVED PLAN (reviewed and approved by a human before this run; follow it):\n${plan}`;
+}
+
+/** Prompt of the planning phase: the model describes what it would do and executes nothing. */
+export function buildPlanningPrompt(
+  request: string,
+  tools: ReturnType<typeof describeEnabledTools>,
+  conversation: ConversationTurn[] = [],
+): string {
+  const lines = [
+    'You are preparing a PLAN for human review. Do NOT execute anything and do NOT call any tool now: only describe what you would do.',
+    '',
+  ];
+  if (conversation.length > 0) {
+    lines.push(
+      'CONVERSATION SO FAR (the REQUEST below is the latest user message):',
+      ...conversation.map(
+        (turn) =>
+          `${turn.role === 'user' ? 'User' : 'Assistant'}: ${turn.content}`,
+      ),
+      '',
+    );
+  }
+  lines.push(`REQUEST:\n${request}`, '');
+  if (tools.length === 0) {
+    lines.push('TOOLS: none. The answer will be written directly.');
+  } else {
+    lines.push(
+      'TOOLS you may use after approval:',
+      ...tools.map(
+        (tool) =>
+          `- ${tool.id}: ${tool.description} Arguments (JSON schema): ${JSON.stringify(tool.parameters)}`,
+      ),
+    );
+  }
+  lines.push(
+    '',
+    'Write a concise plan in Markdown: numbered steps; for each step that uses a tool, name the tool and the arguments you expect to pass; finish with the expected result. Reply with ONLY the plan.',
+  );
+  return lines.join('\n');
+}
+
 /** Etapa Perceber: assembles what the agent knows in this iteration. */
 export function buildPerception(
   objective: string,
@@ -177,6 +244,7 @@ export function buildPerception(
   tools: ReturnType<typeof describeEnabledTools>,
   conversation: ConversationTurn[] = [],
   memory?: PerceptionMemory,
+  plan?: string,
 ): string {
   const lines: string[] = [];
   if (conversation.length > 0) {
@@ -190,6 +258,7 @@ export function buildPerception(
     );
   }
   lines.push(`OBJECTIVE:\n${objective}`, '');
+  if (plan) lines.push(approvedPlanSection(plan), '');
   if (memory) lines.push(...memoryLines(memory));
   if (tools.length === 0) {
     lines.push('TOOLS: none. Answer directly.');
@@ -285,7 +354,7 @@ export class AgentRuntimeService {
   private async generate(
     agent: AgentRecord,
     model: Agent,
-    mode: 'single_shot' | 'loop',
+    mode: 'single_shot' | 'loop' | 'plan',
     input: Parameters<Agent['generate']>[0],
   ): Promise<{ text: string; cache?: CacheLayerName }> {
     const call = async () => ({
@@ -312,7 +381,10 @@ export class AgentRuntimeService {
     return source === 'origin' ? value : { ...value, cache: source };
   }
 
-  /** Runs the platform loop, mirrors it in the run history and returns the final answer. */
+  /**
+   * Entry point of every run. An agent that requires approval only plans and
+   * waits for a human decision (spec 015); any other agent runs to completion.
+   */
   private async execute(
     agent: AgentRecord,
     source: AgentRunSource,
@@ -320,7 +392,39 @@ export class AgentRuntimeService {
     origin?: RunOrigin,
     conversation: ConversationTurn[] = [],
     conversationId?: string,
-  ): Promise<string> {
+  ): Promise<string | PendingApproval> {
+    if (agent.requiresApproval) {
+      return this.planForApproval(
+        agent,
+        source,
+        prompt,
+        origin,
+        conversation,
+        conversationId,
+      );
+    }
+    return this.runLoop(
+      agent,
+      source,
+      prompt,
+      origin,
+      conversation,
+      conversationId,
+    );
+  }
+
+  /**
+   * Planning phase (spec 015): one model generation, no tool and no side effect.
+   * The run is parked as `awaiting_approval` with the plan stored.
+   */
+  private async planForApproval(
+    agent: AgentRecord,
+    source: AgentRunSource,
+    prompt: string,
+    origin: RunOrigin | undefined,
+    conversation: ConversationTurn[],
+    conversationId: string | undefined,
+  ): Promise<PendingApproval> {
     const startedAt = Date.now();
     const runId = await this.startRecord(
       agent,
@@ -328,7 +432,162 @@ export class AgentRuntimeService {
       prompt,
       origin,
       conversationId,
+      conversation,
     );
+    if (!runId) {
+      // Without a stored run there is nothing a human could approve later.
+      throw new AgentRunFailedError('Could not record the run for approval');
+    }
+    const transitions: RunTransition[] = [];
+    const move = (
+      from: RunTransition['from'],
+      to: RunTransition['to'],
+      reason: string,
+      cache?: CacheLayerName,
+    ) => {
+      transitions.push({
+        from,
+        to,
+        reason,
+        at: new Date().toISOString(),
+        iteration: null,
+        ...(cache ? { cache } : {}),
+      });
+    };
+    move(null, 'planning', 'run started; approval required');
+    await this.recordProgress(runId, agent, {
+      state: 'planning',
+      iterations: 0,
+      transitions: [...transitions],
+    });
+    try {
+      const tools =
+        agent.executionMode === 'loop'
+          ? describeEnabledTools(effectiveToolIds(agent.tools))
+          : [];
+      const result = await this.generate(
+        agent,
+        this.buildAgent(agent),
+        'plan',
+        buildPlanningPrompt(prompt, tools, conversation),
+      );
+      const plan = clipPlan(result.text);
+      if (plan.length === 0) {
+        throw new AgentRunFailedError('The model returned an empty plan');
+      }
+      move(
+        'planning',
+        'awaiting_approval',
+        'plan ready; waiting for human approval',
+        result.cache,
+      );
+      await this.runsRepository.awaitApproval(runId, {
+        plan,
+        transitions,
+        durationMs: Date.now() - startedAt,
+      });
+      this.logger.log(
+        `Agent ${agent.id} (${agent.name}) via ${source} is waiting for approval (run ${runId})`,
+      );
+      return { pending: true, runId, plan };
+    } catch (error) {
+      move('planning', 'failed', 'unrecoverable error');
+      try {
+        await this.runsRepository.finish(runId, {
+          state: 'failed',
+          iterations: 0,
+          transitions,
+          status: 'failed',
+          error: sanitizeRunError(error),
+          durationMs: Date.now() - startedAt,
+        });
+      } catch (recordError) {
+        this.warnRecord(agent, recordError);
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Agent ${agent.id} planning failed: ${message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Approves a pending run and executes it with the original input, history
+   * and origin. Throws 404/409 when the run cannot be approved (spec 015).
+   */
+  async approve(agent: AgentRecord, runId: string): Promise<string> {
+    const pending = await this.findPendingOrThrow(agent, runId);
+    if (agent.status !== 'active') {
+      throw new ConflictException('Only active agents can run');
+    }
+    if (!(await this.runsRepository.claimApproval(runId))) {
+      throw new ConflictException('Run is not awaiting approval');
+    }
+    const origin: RunOrigin | undefined =
+      pending.originAgentId && pending.originDepth !== null
+        ? { agentId: pending.originAgentId, depth: pending.originDepth }
+        : undefined;
+    return this.runLoop(
+      agent,
+      pending.source,
+      pending.input,
+      origin,
+      pending.conversation,
+      pending.conversationId ?? undefined,
+      pending,
+    );
+  }
+
+  /** Rejects a pending run: nothing is executed and the chain is not triggered. */
+  async reject(
+    agent: AgentRecord,
+    runId: string,
+    reason?: string,
+  ): Promise<void> {
+    await this.findPendingOrThrow(agent, runId);
+    const stored = reason
+      ? maskSecrets(reason).slice(0, MAX_REJECTION_REASON)
+      : null;
+    const rejected = await this.runsRepository.reject(runId, stored, {
+      from: 'awaiting_approval',
+      to: 'rejected',
+      reason: stored ? `plan rejected: ${stored}` : 'plan rejected by a human',
+      at: new Date().toISOString(),
+      iteration: null,
+    });
+    if (!rejected) {
+      throw new ConflictException('Run is not awaiting approval');
+    }
+  }
+
+  private async findPendingOrThrow(
+    agent: AgentRecord,
+    runId: string,
+  ): Promise<PendingRun> {
+    const pending = await this.runsRepository.findPending(runId);
+    if (!pending || pending.agentId !== agent.id) {
+      throw new NotFoundException('Run not found');
+    }
+    if (pending.status !== 'awaiting_approval') {
+      throw new ConflictException('Run is not awaiting approval');
+    }
+    return pending;
+  }
+
+  /** Runs the platform loop, mirrors it in the run history and returns the final answer. */
+  private async runLoop(
+    agent: AgentRecord,
+    source: AgentRunSource,
+    prompt: string,
+    origin?: RunOrigin,
+    conversation: ConversationTurn[] = [],
+    conversationId?: string,
+    resume?: PendingRun,
+  ): Promise<string> {
+    const startedAt = Date.now();
+    const plan = resume?.plan ?? undefined;
+    const runId = resume
+      ? resume.id
+      : await this.startRecord(agent, source, prompt, origin, conversationId);
     const model = this.buildAgent(agent);
     // Notes live only in this run's handle and are dropped when it ends (spec 012).
     const runMemory = this.memoryService.forRun(agent.id);
@@ -376,9 +635,16 @@ export class AgentRuntimeService {
                       ? { role: 'user' as const, content: turn.content }
                       : { role: 'assistant' as const, content: turn.content },
                   ),
-                  { role: 'user' as const, content: objective },
+                  {
+                    role: 'user' as const,
+                    content: plan
+                      ? `${objective}\n\n${approvedPlanSection(plan)}`
+                      : objective,
+                  },
                 ]
-              : objective,
+              : plan
+                ? `${objective}\n\n${approvedPlanSection(plan)}`
+                : objective,
           );
           return {
             kind: 'final',
@@ -392,6 +658,7 @@ export class AgentRuntimeService {
           describeEnabledTools(activeTools),
           conversation,
           await this.loadMemory(agent, runMemory.notes()),
+          plan,
         );
         const result = await this.generate(agent, model, 'loop', perception);
         const decision = parseDecision(result.text, activeTools);
@@ -409,6 +676,15 @@ export class AgentRuntimeService {
         return cache;
       },
       onChange: (snapshot) => this.recordProgress(runId, agent, snapshot),
+      ...(resume
+        ? {
+            startFrom: {
+              state: 'awaiting_approval' as const,
+              transitions: resume.transitions,
+            },
+            startReason: 'plan approved by a human',
+          }
+        : {}),
     });
 
     await this.recordFinish(runId, agent, outcome, Date.now() - startedAt);
@@ -512,6 +788,7 @@ export class AgentRuntimeService {
     input: string,
     origin?: RunOrigin,
     conversationId?: string,
+    resumable?: ConversationTurn[],
   ): Promise<string | null> {
     try {
       return await this.runsRepository.start({
@@ -519,6 +796,10 @@ export class AgentRuntimeService {
         source,
         input,
         originAgentId: origin?.agentId ?? null,
+        // Kept only for runs that wait for approval, to execute them later.
+        ...(resumable
+          ? { conversation: resumable, originDepth: origin?.depth ?? null }
+          : {}),
         ...(conversationId ? { conversationId } : {}),
       });
     } catch (error) {
@@ -592,7 +873,7 @@ export class AgentRuntimeService {
     prompt: string,
     conversation: ConversationTurn[] = [],
     conversationId?: string,
-  ): Promise<string> {
+  ): Promise<string | PendingApproval> {
     return this.execute(
       agent,
       'manual',

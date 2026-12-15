@@ -18,6 +18,7 @@ export type AgentFormValues = {
   tools: string[];
   executionMode: ExecutionMode;
   maxIterations: string;
+  requiresApproval: boolean;
   webhookEnabled: boolean;
   cronEnabled: boolean;
   cronExpression: string;
@@ -38,6 +39,7 @@ export const emptyFormValues: AgentFormValues = {
   tools: [],
   executionMode: "single_shot",
   maxIterations: "5",
+  requiresApproval: false,
   webhookEnabled: false,
   cronEnabled: false,
   cronExpression: "",
@@ -57,6 +59,7 @@ export function valuesFromAgent(agent: Agent): AgentFormValues {
     tools: agent.tools,
     executionMode: agent.executionMode,
     maxIterations: String(agent.maxIterations),
+    requiresApproval: agent.requiresApproval,
     webhookEnabled: Boolean(agent.trigger?.webhook?.enabled),
     cronEnabled: Boolean(agent.trigger?.cron?.enabled),
     cronExpression: agent.trigger?.cron?.expression ?? "",
@@ -92,6 +95,7 @@ export const agentFormSchema = z
     tools: z.array(z.string()),
     executionMode: z.enum(["single_shot", "loop"]),
     maxIterations: z.string(),
+    requiresApproval: z.boolean(),
     webhookEnabled: z.boolean(),
     cronEnabled: z.boolean(),
     cronExpression: z.string(),
@@ -175,6 +179,7 @@ export function buildCreatePayload(
   const description = values.description.trim();
   if (description) payload.description = description;
   if (values.tools.length > 0) payload.tools = values.tools;
+  if (values.requiresApproval) payload.requiresApproval = true;
   if (values.executionMode === "loop") {
     payload.executionMode = "loop";
     payload.maxIterations = Number(values.maxIterations);
@@ -237,6 +242,9 @@ export function buildUpdatePayload(
   ) {
     payload.maxIterations = Number(current.maxIterations);
   }
+  if (current.requiresApproval !== initial.requiresApproval) {
+    payload.requiresApproval = current.requiresApproval;
+  }
   if (triggerSignature(initial) !== triggerSignature(current)) {
     payload.trigger = toTriggerInput(current);
   }
@@ -259,6 +267,7 @@ export function fieldForApiPath(
   if (path === "tools") return "tools";
   if (path === "executionMode") return "executionMode";
   if (path === "maxIterations") return "maxIterations";
+  if (path === "requiresApproval") return "requiresApproval";
   if (path === "trigger.cron.prompt") return "cronPrompt";
   if (path.startsWith("trigger.agent")) return "agentTargetId";
   if (path.startsWith("trigger.cron")) return "cronExpression";

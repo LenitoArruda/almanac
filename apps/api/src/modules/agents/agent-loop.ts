@@ -1,4 +1,7 @@
 export type RunState =
+  | 'planning'
+  | 'awaiting_approval'
+  | 'rejected'
   | 'perceiving'
   | 'reasoning'
   | 'acting'
@@ -10,7 +13,7 @@ export type RunState =
 
 export type ActiveState = Exclude<
   RunState,
-  'achieved' | 'exhausted' | 'failed'
+  'awaiting_approval' | 'rejected' | 'achieved' | 'exhausted' | 'failed'
 >;
 
 /** Which cache layer served a step (spec 014); absent when the origin was called. */
@@ -28,6 +31,7 @@ export type RunTransition = {
 };
 
 const ACTIVE_STATES: ActiveState[] = [
+  'planning',
   'perceiving',
   'reasoning',
   'acting',
@@ -37,7 +41,10 @@ const ACTIVE_STATES: ActiveState[] = [
 
 /** Allowed transitions. `failed` and time-based `exhausted` are allowed from any active state. */
 const ALLOWED: Record<string, RunState[]> = {
-  start: ['perceiving'],
+  start: ['perceiving', 'planning'],
+  // Approval gate (spec 015): the plan is written, then a human decides.
+  planning: ['awaiting_approval'],
+  awaiting_approval: ['perceiving', 'rejected', 'failed'],
   perceiving: ['reasoning'],
   reasoning: ['acting', 'achieved', 'iterating'],
   acting: ['observing'],
@@ -95,6 +102,10 @@ export type LoopDeps = {
   takeActCache?: () => CacheLayerName | undefined;
   /** Best-effort persistence hook, called after every transition. */
   onChange: (snapshot: LoopSnapshot) => Promise<void> | void;
+  /** Continues an earlier timeline (an approved run resumes from `awaiting_approval`, spec 015). */
+  startFrom?: { state: RunState; transitions: RunTransition[] };
+  /** Reason of the first move into Perceber. Default: `run started`. */
+  startReason?: string;
   /** Formats values stored in history (masking and truncation). */
   clip: (value: unknown) => string;
   /** Masks and bounds tool arguments before they are stored in the timeline. */
@@ -112,9 +123,9 @@ export type LoopOutcome =
  */
 export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
   const startedAt = deps.now();
-  const transitions: RunTransition[] = [];
+  const transitions: RunTransition[] = [...(deps.startFrom?.transitions ?? [])];
   const history: LoopObservation[] = [];
-  let state: RunState | null = null;
+  let state: RunState | null = deps.startFrom?.state ?? null;
   let iteration = 0;
 
   const snapshot = (): LoopSnapshot => ({
@@ -165,7 +176,7 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
 
   try {
     iteration = 1;
-    await move('perceiving', 'run started');
+    await move('perceiving', deps.startReason ?? 'run started');
 
     for (;;) {
       let outcome = await checkTime();

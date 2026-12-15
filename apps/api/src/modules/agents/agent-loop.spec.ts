@@ -262,3 +262,48 @@ describe('cache marker on the timeline (spec 014, CA14)', () => {
     expect(outcome.snapshot.transitions.some((t) => 'cache' in t)).toBe(false);
   });
 });
+
+describe('approval gate states (spec 015)', () => {
+  it('allows planning → awaiting_approval → perceiving/rejected only in that order', () => {
+    expect(isTransitionAllowed(null, 'planning')).toBe(true);
+    expect(isTransitionAllowed('planning', 'awaiting_approval')).toBe(true);
+    expect(isTransitionAllowed('planning', 'failed')).toBe(true);
+    expect(isTransitionAllowed('awaiting_approval', 'perceiving')).toBe(true);
+    expect(isTransitionAllowed('awaiting_approval', 'rejected')).toBe(true);
+    expect(isTransitionAllowed('awaiting_approval', 'reasoning')).toBe(false);
+    expect(isTransitionAllowed('planning', 'perceiving')).toBe(false);
+    expect(isTransitionAllowed('rejected', 'perceiving')).toBe(false);
+  });
+
+  it('continues an earlier timeline when started from awaiting_approval', async () => {
+    const { deps } = setup([{ kind: 'final', answer: 'ok' }], {
+      startFrom: {
+        state: 'awaiting_approval',
+        transitions: [
+          {
+            from: 'planning',
+            to: 'awaiting_approval',
+            reason: 'plan ready',
+            at: '2026-12-14T00:00:00.000Z',
+            iteration: null,
+          },
+        ],
+      },
+      startReason: 'plan approved by a human',
+    });
+
+    const outcome = await runAgentLoop(deps);
+
+    expect(outcome.state).toBe('achieved');
+    expect(outcome.snapshot.transitions.map((item) => item.to)).toEqual([
+      'awaiting_approval',
+      'perceiving',
+      'reasoning',
+      'achieved',
+    ]);
+    expect(outcome.snapshot.transitions[1]).toMatchObject({
+      from: 'awaiting_approval',
+      reason: 'plan approved by a human',
+    });
+  });
+});

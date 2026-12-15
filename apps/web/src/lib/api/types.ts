@@ -20,6 +20,8 @@ export type Agent = {
   tools: string[];
   executionMode: ExecutionMode;
   maxIterations: number;
+  /** Runs plan first and wait for a human to approve it (spec 015). */
+  requiresApproval: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -41,6 +43,7 @@ export type CreateAgentPayload = {
   tools?: string[];
   executionMode?: ExecutionMode;
   maxIterations?: number;
+  requiresApproval?: boolean;
 };
 
 export type UpdateAgentPayload = {
@@ -54,6 +57,7 @@ export type UpdateAgentPayload = {
   tools?: string[];
   executionMode?: ExecutionMode;
   maxIterations?: number;
+  requiresApproval?: boolean;
 };
 
 /** A long-term memory fact the agent saved (spec 012). */
@@ -71,6 +75,9 @@ export type ToolSummary = {
 };
 
 export type RunState =
+  | "planning"
+  | "awaiting_approval"
+  | "rejected"
   | "perceiving"
   | "reasoning"
   | "acting"
@@ -99,7 +106,7 @@ export type AgentRun = {
   originAgentId: string | null;
   originAgentName: string | null;
   conversationId: string | null;
-  status: "running" | "succeeded" | "failed";
+  status: "running" | "succeeded" | "failed" | "awaiting_approval" | "rejected";
   input: string;
   output: string | null;
   error: string | null;
@@ -109,11 +116,29 @@ export type AgentRun = {
   state: RunState | null;
   iterations: number | null;
   transitions: RunTransition[];
+  /** Plan written before a run that needs approval (spec 015). */
+  plan: string | null;
+  approvalDecision: "approved" | "rejected" | null;
+  decidedAt: string | null;
+  rejectionReason: string | null;
 };
 
 export type ConversationTurn = { role: "user" | "assistant"; content: string };
 
-export type RunResult = { output: string };
+export type RunOutput = { output: string };
+
+/** `POST /run` of an agent that requires approval: the run waits for a decision. */
+export type RunPending = {
+  runId: string;
+  status: "awaiting_approval";
+  plan: string;
+};
+
+export type RunResult = RunOutput | RunPending;
+
+export function isRunPending(result: RunResult): result is RunPending {
+  return "status" in result;
+}
 
 export type WebhookAck = { accepted: true; agentId: string };
 

@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { FieldError, Hint, Label, Textarea } from "@/components/ui/field";
 import { useRunAgent } from "@/hooks/agents";
 import { ApiError } from "@/lib/api/client";
+import { isRunPending } from "@/lib/api/types";
 import type { Agent, ConversationTurn } from "@/lib/api/types";
+import { ApprovalPrompt } from "@/components/agents/approval-prompt";
 import { needsReply, newConversationId } from "@/lib/format";
 
 function runErrorMessage(error: unknown): string {
@@ -18,6 +20,15 @@ function runErrorMessage(error: unknown): string {
   }
   return "Unexpected error.";
 }
+
+/** A run that stopped after planning and waits for a decision (spec 015). */
+type PendingApproval = {
+  runId: string;
+  plan: string;
+  input: string;
+  continuing: boolean;
+  conversationId: string;
+};
 
 /** Maximum earlier turns the API accepts; older turns are dropped first. */
 const MAX_HISTORY_TURNS = 40;
@@ -49,6 +60,8 @@ export function AgentRunPanel({ agent }: { agent: Agent }) {
   const [conversationId, setConversationId] = useState(newConversationId);
   // Lets the user keep talking after an answer that did not ask anything.
   const [forceReply, setForceReply] = useState(false);
+  const [pending, setPending] = useState<PendingApproval | null>(null);
+  const [rejected, setRejected] = useState(false);
   const mutation = useRunAgent(agent.id);
   const fieldId = useId();
   const active = agent.status === "active";
@@ -57,7 +70,7 @@ export function AgentRunPanel({ agent }: { agent: Agent }) {
   const replying = turns.length > 0 && (forceReply || needsReply(lastAnswer));
 
   function submit() {
-    if (mutation.isPending || !active) return;
+    if (mutation.isPending || !active || pending) return;
     if (!prompt.trim()) {
       setInputError(
         replying
@@ -73,23 +86,46 @@ export function AgentRunPanel({ agent }: { agent: Agent }) {
     const history = continuing ? turns.slice(-MAX_HISTORY_TURNS) : [];
     const id = continuing ? conversationId : newConversationId();
     setPrompt("");
+    setRejected(false);
     mutation.mutate(
       { input, history, conversationId: id },
       {
         onSuccess: (data) => {
-          setConversationId(id);
-          setForceReply(false);
-          setTurns((current) => [
-            ...(continuing ? current : []),
-            { role: "user", content: input },
-            { role: "assistant", content: data.output },
-          ]);
+          if (isRunPending(data)) {
+            // Nothing ran yet: the user must approve the plan first.
+            setPending({
+              runId: data.runId,
+              plan: data.plan,
+              input,
+              continuing,
+              conversationId: id,
+            });
+            return;
+          }
+          answered(input, data.output, continuing, id);
         },
       },
     );
   }
 
+  function answered(
+    input: string,
+    output: string,
+    continuing: boolean,
+    id: string,
+  ) {
+    setConversationId(id);
+    setForceReply(false);
+    setTurns((current) => [
+      ...(continuing ? current : []),
+      { role: "user", content: input },
+      { role: "assistant", content: output },
+    ]);
+  }
+
   function restart() {
+    setPending(null);
+    setRejected(false);
     setTurns([]);
     setConversationId(newConversationId());
     setForceReply(false);
@@ -133,7 +169,28 @@ export function AgentRunPanel({ agent }: { agent: Agent }) {
         </div>
       ) : null}
 
-      {turns.length > 0 && !replying ? (
+      {pending ? (
+        <ApprovalPrompt
+          agentId={agent.id}
+          runId={pending.runId}
+          plan={pending.plan}
+          onApproved={(output) => {
+            answered(
+              pending.input,
+              output,
+              pending.continuing,
+              pending.conversationId,
+            );
+            setPending(null);
+          }}
+          onRejected={() => {
+            setPending(null);
+            setRejected(true);
+          }}
+        />
+      ) : null}
+
+      {turns.length > 0 && !replying && !pending ? (
         <Button
           type="button"
           variant="ghost"
@@ -162,7 +219,7 @@ export function AgentRunPanel({ agent }: { agent: Agent }) {
         <Button
           type="submit"
           variant="secondary"
-          disabled={!active || mutation.isPending}
+          disabled={!active || mutation.isPending || pending !== null}
         >
           <Play aria-hidden="true" className="size-4" />
           {mutation.isPending
@@ -172,12 +229,17 @@ export function AgentRunPanel({ agent }: { agent: Agent }) {
               : "Run agent"}
         </Button>
         <Hint id={`${fieldId}-hint`}>
-          {active
-            ? "The API holds the request until the run settles."
-            : "Only active agents can run."}
+          {!active
+            ? "Only active agents can run."
+            : agent.requiresApproval
+              ? "This agent plans first; nothing runs until you approve the plan."
+              : "The API holds the request until the run settles."}
         </Hint>
       </div>
       <div role="status" aria-live="polite" className="space-y-1">
+        {rejected ? (
+          <p className="text-muted">Plan rejected. Nothing was executed.</p>
+        ) : null}
         {mutation.isError ? (
           <p className="text-accent">{runErrorMessage(mutation.error)}</p>
         ) : null}

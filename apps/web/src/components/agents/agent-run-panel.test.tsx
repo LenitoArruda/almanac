@@ -228,4 +228,74 @@ describe("run panel", () => {
       document.querySelector("pre code.hljs.language-sql .hljs-keyword"),
     ).toBeInTheDocument();
   });
+
+  it("asks for approval of the plan, and runs only after Approve (CA17)", async () => {
+    const agent = serve(
+      makeAgent({ status: "active", requiresApproval: true }),
+    );
+    let approved = false;
+    server.use(
+      http.post(`${API}/agents/${agent.id}/run`, () =>
+        HttpResponse.json(
+          { runId: "run-9", status: "awaiting_approval", plan: "1. Answer." },
+          { status: 202 },
+        ),
+      ),
+      http.post(`${API}/agents/${agent.id}/runs/run-9/approve`, () => {
+        approved = true;
+        return HttpResponse.json({ output: "The answer." });
+      }),
+    );
+    const { user } = renderApp(`/agents/${agent.id}`);
+    await user.type(
+      await screen.findByLabelText("Ask the agent something"),
+      "hello",
+    );
+    await user.click(screen.getByRole("button", { name: "Run agent" }));
+
+    expect(await screen.findByText("Answer.")).toBeInTheDocument();
+    expect(approved).toBe(false);
+    expect(screen.getByText(/Nothing has been executed/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+
+    expect(await screen.findByText("The answer.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
+  it("tells that nothing was executed after Reject (CA17)", async () => {
+    const agent = serve(
+      makeAgent({ status: "active", requiresApproval: true }),
+    );
+    server.use(
+      http.post(`${API}/agents/${agent.id}/run`, () =>
+        HttpResponse.json(
+          { runId: "run-9", status: "awaiting_approval", plan: "1. Answer." },
+          { status: 202 },
+        ),
+      ),
+      http.post(`${API}/agents/${agent.id}/runs/run-9/reject`, () =>
+        HttpResponse.json({ status: "rejected" }),
+      ),
+    );
+    const { user } = renderApp(`/agents/${agent.id}`);
+    await user.type(
+      await screen.findByLabelText("Ask the agent something"),
+      "hello",
+    );
+    await user.click(screen.getByRole("button", { name: "Run agent" }));
+    await user.click(await screen.findByRole("button", { name: "Reject" }));
+    await user.click(screen.getByRole("button", { name: "Confirm reject" }));
+
+    expect(
+      await screen.findByText("Plan rejected. Nothing was executed."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows whether approval is required on the detail (CA16)", async () => {
+    const agent = serve(
+      makeAgent({ status: "active", requiresApproval: true }),
+    );
+    renderApp(`/agents/${agent.id}`);
+    expect(await screen.findByText("Required")).toBeInTheDocument();
+  });
 });

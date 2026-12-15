@@ -5,6 +5,7 @@ import type {
   ConversationTurn,
   CreateAgentPayload,
   MemoryFact,
+  RunOutput,
   RunResult,
   ToolSummary,
   UpdateAgentPayload,
@@ -33,6 +34,19 @@ export const runAgent = (
     ...(history.length > 0 ? { history } : {}),
     ...(conversationId ? { conversationId } : {}),
   });
+
+export const approveRun = (id: string, runId: string) =>
+  apiRequest<RunOutput>(
+    "POST",
+    `/agents/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/approve`,
+  );
+
+export const rejectRun = (id: string, runId: string, reason?: string) =>
+  apiRequest<{ status: "rejected" }>(
+    "POST",
+    `/agents/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/reject`,
+    reason ? { reason } : {},
+  );
 
 export const listAgentRuns = (id: string) =>
   apiRequest<AgentRun[]>("GET", `/agents/${encodeURIComponent(id)}/runs`);
