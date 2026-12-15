@@ -307,6 +307,20 @@ export function AgentForm({ agent }: Props) {
           onChange={(next) => setValue("tools", next, { shouldDirty: true })}
         />
 
+        <div className="space-y-1">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              className="size-4 accent-accent"
+              {...register("requiresApproval")}
+            />
+            Require approval
+          </label>
+          <Hint>
+            Runs wait for your approval of a plan before anything is executed.
+          </Hint>
+        </div>
+
         <fieldset className="space-y-5 border-t border-line pt-6">
           <legend className="mb-2 font-display text-xl">Trigger</legend>
 

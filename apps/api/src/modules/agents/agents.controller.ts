@@ -7,9 +7,11 @@ import {
   Param,
   Patch,
   Post,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import type { AgentResponse } from './agent.types.js';
-import { AgentsService } from './agents.service.js';
+import { AgentsService, type RunResult } from './agents.service.js';
 
 @Controller('agents')
 export class AgentsController {
@@ -43,8 +45,12 @@ export class AgentsController {
   async run(
     @Param('id') id: string,
     @Body() body: unknown,
-  ): Promise<{ output: string }> {
-    return this.agentsService.run(id, body);
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<RunResult> {
+    const result = await this.agentsService.run(id, body);
+    // A run waiting for approval is accepted, not finished (spec 015).
+    if ('status' in result) res.status(202);
+    return result;
   }
 
   @Delete(':id')

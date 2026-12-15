@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AgentRun } from "@/lib/api/types";
 import { makeAgent } from "@/test/factories";
 import { renderApp } from "@/test/render";
@@ -24,6 +24,10 @@ function makeRun(overrides: Partial<AgentRun> = {}): AgentRun {
     state: null,
     iterations: null,
     transitions: [],
+    plan: null,
+    approvalDecision: null,
+    decidedAt: null,
+    rejectionReason: null,
     ...overrides,
   };
 }
@@ -237,6 +241,7 @@ describe("run history", () => {
             at: "2026-12-09T10:00:02.000Z",
             iteration: 1,
             observation: '{"temperature":25}',
+            cache: "postgres",
           },
         ],
       }),
@@ -249,6 +254,9 @@ describe("run history", () => {
       screen.getByText('Action: get_temperature({"latitude":1})'),
     ).toBeVisible();
     expect(screen.getByText('Observation: {"temperature":25}')).toBeVisible();
+    // Only the step served by the cache carries the marker (spec 014, CA14).
+    expect(screen.getAllByText("Cache · storage")).toHaveLength(1);
+    expect(screen.queryByText("Cache · memory")).not.toBeInTheDocument();
   });
 
   it("shows a running run as in progress and keeps old runs working", async () => {
@@ -299,5 +307,93 @@ describe("run history", () => {
       .closest("section") as HTMLElement;
     expect(await within(history).findByText("Manual")).toBeInTheDocument();
     expect(screen.queryByText(/No runs yet/)).not.toBeInTheDocument();
+  });
+
+  it("shows a run waiting for approval with the plan and decides it from the history (CA18)", async () => {
+    const agent = makeAgent({ status: "active" });
+    serve(
+      [
+        makeRun({
+          agentId: agent.id,
+          id: "7",
+          source: "webhook",
+          status: "awaiting_approval",
+          state: "awaiting_approval",
+          output: null,
+          plan: "1. Call **get_temperature**.",
+        }),
+      ],
+      agent,
+    );
+    let approved = false;
+    server.use(
+      http.post(`${API}/agents/${agent.id}/runs/7/approve`, () => {
+        approved = true;
+        return HttpResponse.json({ output: "done" });
+      }),
+    );
+    const { user } = renderApp(`/agents/${agent.id}`);
+
+    expect(await screen.findAllByText("Awaiting approval")).not.toHaveLength(0);
+    expect(screen.getByText("get_temperature")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    await vi.waitFor(() => expect(approved).toBe(true));
+  });
+
+  it("rejects from the history with a reason (CA7, CA18)", async () => {
+    const agent = makeAgent({ status: "active" });
+    serve(
+      [
+        makeRun({
+          agentId: agent.id,
+          id: "8",
+          status: "awaiting_approval",
+          state: "awaiting_approval",
+          output: null,
+          plan: "1. Run a command.",
+        }),
+      ],
+      agent,
+    );
+    let body: unknown;
+    server.use(
+      http.post(
+        `${API}/agents/${agent.id}/runs/8/reject`,
+        async ({ request }) => {
+          body = await request.json();
+          return HttpResponse.json({ status: "rejected" });
+        },
+      ),
+    );
+    const { user } = renderApp(`/agents/${agent.id}`);
+
+    await user.click(await screen.findByRole("button", { name: "Reject" }));
+    await user.type(screen.getByLabelText("Reason (optional)"), "too risky");
+    await user.click(screen.getByRole("button", { name: "Confirm reject" }));
+    await vi.waitFor(() => expect(body).toEqual({ reason: "too risky" }));
+  });
+
+  it("shows a rejected run with its reason and no buttons", async () => {
+    const agent = makeAgent({ status: "active" });
+    serve(
+      [
+        makeRun({
+          agentId: agent.id,
+          id: "9",
+          status: "rejected",
+          state: "rejected",
+          output: null,
+          plan: "1. Run a command.",
+          approvalDecision: "rejected",
+          rejectionReason: "too risky",
+        }),
+      ],
+      agent,
+    );
+    renderApp(`/agents/${agent.id}`);
+
+    expect(await screen.findAllByText("Rejected")).not.toHaveLength(0);
+    expect(screen.getByText(/Reason: too risky/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 });

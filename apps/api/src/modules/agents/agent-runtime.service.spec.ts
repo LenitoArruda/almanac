@@ -36,6 +36,7 @@ const agent: AgentRecord = {
   tools: [],
   executionMode: 'loop',
   maxIterations: 10,
+  requiresApproval: false,
   createdAt: new Date(),
   updatedAt: new Date(),
 };

@@ -72,7 +72,7 @@ export function AgentDetailPage() {
 
       <dl
         aria-label="Agent settings"
-        className="grid grid-cols-2 divide-line rounded-md border border-line bg-surface text-sm md:grid-cols-5 md:divide-x"
+        className="grid grid-cols-2 divide-line rounded-md border border-line bg-surface text-sm md:grid-cols-3 md:divide-x lg:grid-cols-6"
       >
         {[
           ["Model", agent.model, "font-mono text-xs break-all"],
@@ -82,6 +82,11 @@ export function AgentDetailPage() {
             agent.executionMode === "loop"
               ? `Loop · max ${agent.maxIterations}`
               : "Single shot",
+            "",
+          ],
+          [
+            "Approval",
+            agent.requiresApproval ? "Required" : "Not required",
             "",
           ],
           ["Created", formatDateTime(agent.createdAt), ""],

@@ -2,6 +2,7 @@ import {
   BadGatewayException,
   BadRequestException,
   ConflictException,
+  HttpException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -9,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { validateCronExpression } from 'cron';
 import {
   createAgentSchema,
+  rejectRunSchema,
   runAgentSchema,
   updateAgentSchema,
 } from './agent.schema.js';
@@ -24,9 +26,19 @@ import { toAgentResponse } from './agent.types.js';
 import { AgentsRepository } from './agents.repository.js';
 import { AgentTriggerService } from './agent-trigger.service.js';
 import { isKnownToolId } from '../tools/tools.registry.js';
-import { AgentRuntimeService } from './agent-runtime.service.js';
+import {
+  AgentRuntimeService,
+  isPendingApproval,
+} from './agent-runtime.service.js';
+
+/** Result of `POST /agents/:id/run`: the answer, or a run waiting for approval (spec 015). */
+export type RunResult =
+  | { output: string }
+  | { runId: string; status: 'awaiting_approval'; plan: string };
 
 const DEFAULT_MODEL = 'openai/gpt-4o-mini';
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** Dedupes tool ids and rejects ids that are not in the tool registry. */
 function normalizeTools(tools: string[] | undefined): string[] | undefined {
@@ -170,6 +182,7 @@ export class AgentsService {
         tools,
         executionMode,
         maxIterations: data.maxIterations ?? 5,
+        requiresApproval: data.requiresApproval ?? false,
       });
 
       this.agentTriggerService.syncAgentTriggers(record);
@@ -247,6 +260,7 @@ export class AgentsService {
         tools: nextTools,
         executionMode: nextMode,
         maxIterations: data.maxIterations ?? existing.maxIterations,
+        requiresApproval: data.requiresApproval ?? existing.requiresApproval,
       });
 
       if (!updated) {
@@ -263,7 +277,7 @@ export class AgentsService {
     }
   }
 
-  async run(id: string, payload: unknown): Promise<{ output: string }> {
+  async run(id: string, payload: unknown): Promise<RunResult> {
     const parsed = runAgentSchema.safeParse(payload);
     if (!parsed.success) {
       throw new BadRequestException({
@@ -281,16 +295,64 @@ export class AgentsService {
     }
 
     try {
-      const output = await this.agentRuntimeService.run(
+      const result = await this.agentRuntimeService.run(
         record,
         parsed.data.input,
         parsed.data.history ?? [],
         parsed.data.conversationId,
       );
-      return { output };
+      if (isPendingApproval(result)) {
+        return {
+          runId: result.runId,
+          status: 'awaiting_approval',
+          plan: result.plan,
+        };
+      }
+      return { output: result };
     } catch {
       // Details are logged by the runtime; never leak provider errors.
       throw new BadGatewayException('The agent run failed');
+    }
+  }
+
+  /** Approves a run waiting for approval and executes it (spec 015). */
+  async approveRun(id: string, runId: string): Promise<{ output: string }> {
+    const record = await this.getRecordOrThrow(id);
+    this.assertRunId(runId);
+    try {
+      return { output: await this.agentRuntimeService.approve(record, runId) };
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      // Details are logged by the runtime; never leak provider errors.
+      throw new BadGatewayException('The agent run failed');
+    }
+  }
+
+  /** Rejects a run waiting for approval; nothing is executed (spec 015). */
+  async rejectRun(
+    id: string,
+    runId: string,
+    payload: unknown,
+  ): Promise<{ status: 'rejected' }> {
+    const parsed = rejectRunSchema.safeParse(payload ?? {});
+    if (!parsed.success) {
+      throw new BadRequestException({
+        message: 'Invalid reject payload',
+        errors: parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      });
+    }
+    const record = await this.getRecordOrThrow(id);
+    this.assertRunId(runId);
+    await this.agentRuntimeService.reject(record, runId, parsed.data.reason);
+    return { status: 'rejected' };
+  }
+
+  private assertRunId(runId: string): void {
+    if (!UUID_REGEX.test(runId)) {
+      throw new NotFoundException('Run not found');
     }
   }
 
@@ -356,9 +418,7 @@ export class AgentsService {
   }
 
   private assertUuid(id: string): void {
-    const uuidRegex =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-    if (!uuidRegex.test(id)) {
+    if (!UUID_REGEX.test(id)) {
       throw new NotFoundException('Agent not found');
     }
   }

@@ -7,6 +7,8 @@ import {
   extractFileText,
   isSupportedExtension,
 } from './extract.js';
+import type { CacheService } from '../cache/cache.service.js';
+import type { CacheLayerName } from '../cache/cache.types.js';
 import { type RagConfig } from './rag.config.js';
 import {
   RagCapacityError,
@@ -52,6 +54,7 @@ export class RagService {
     private readonly config: RagConfig,
     private readonly store: VectorStore,
     private readonly embedder: Embedder,
+    private readonly cache?: CacheService,
   ) {}
 
   /** Both dependencies must be usable, otherwise the whole request fails with 503. */
@@ -188,6 +191,7 @@ export class RagService {
           },
         },
       ]);
+      await this.invalidateCache();
       return document;
     } catch (error) {
       await this.store.deleteIds([...chunkIds, `doc:${id}`]).catch(() => {
@@ -204,8 +208,42 @@ export class RagService {
     return this.store.listDocuments();
   }
 
+  /** Search results cached before a change to the corpus are no longer valid (spec 014, CA5). */
+  private async invalidateCache(): Promise<void> {
+    if (!this.cache) return;
+    try {
+      await this.cache.clear('rag.search');
+    } catch {
+      this.logger.warn('Could not invalidate the search cache');
+    }
+  }
+
   /** Semantic search over the ingested chunks (rag.search tool). */
   async search(query: string, topK = 5): Promise<SearchHit[]> {
+    return (await this.searchWithSource(query, topK)).hits;
+  }
+
+  /** Same as `search`, also telling which cache layer answered (spec 014). */
+  async searchWithSource(
+    query: string,
+    topK = 5,
+  ): Promise<{ hits: SearchHit[]; cache?: CacheLayerName }> {
+    const limit = Math.min(Math.max(Math.trunc(topK), 1), 10);
+    if (!this.cache) return { hits: await this.searchOrigin(query, limit) };
+    const { value, source } = await this.cache.getOrCompute(
+      'rag.search',
+      { query: query.trim().replace(/\s+/g, ' '), topK: limit },
+      () => this.searchOrigin(query, limit),
+    );
+    return source === 'origin'
+      ? { hits: value }
+      : { hits: value, cache: source };
+  }
+
+  private async searchOrigin(
+    query: string,
+    topK: number,
+  ): Promise<SearchHit[]> {
     await this.assertReady();
     const [vector] = await this.embedder.embed([query]);
     if (!vector) return [];
@@ -242,6 +280,7 @@ export class RagService {
     if (!UUID.test(id)) return;
     const chunkIds = await this.store.listIds(`chunk:${id}#`);
     await this.store.deleteIds([...chunkIds, `doc:${id}`]);
+    await this.invalidateCache();
   }
 }
 

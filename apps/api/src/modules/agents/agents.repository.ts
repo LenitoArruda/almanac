@@ -21,6 +21,7 @@ type AgentRow = {
   tools: string[];
   execution_mode: ExecutionMode;
   max_iterations: number;
+  requires_approval: boolean;
   created_at: Date;
   updated_at: Date;
 };
@@ -38,6 +39,7 @@ function mapRow(row: AgentRow): AgentRecord {
     tools: row.tools,
     executionMode: row.execution_mode,
     maxIterations: row.max_iterations,
+    requiresApproval: row.requires_approval,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -60,12 +62,13 @@ export class AgentsRepository {
     tools: string[];
     executionMode: ExecutionMode;
     maxIterations: number;
+    requiresApproval: boolean;
   }): Promise<AgentRecord> {
     const result = await this.pool.query<AgentRow>(
       `
-        INSERT INTO agents (id, name, name_normalized, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13)
-        RETURNING id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations, created_at, updated_at
+        INSERT INTO agents (id, name, name_normalized, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations, requires_approval)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14)
+        RETURNING id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations, requires_approval, created_at, updated_at
       `,
       [
         input.id,
@@ -81,6 +84,7 @@ export class AgentsRepository {
         JSON.stringify(input.tools),
         input.executionMode,
         input.maxIterations,
+        input.requiresApproval,
       ],
     );
 
@@ -90,7 +94,7 @@ export class AgentsRepository {
   async findAll(): Promise<AgentRecord[]> {
     const result = await this.pool.query<AgentRow>(
       `
-        SELECT id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations, created_at, updated_at
+        SELECT id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations, requires_approval, created_at, updated_at
         FROM agents
         ORDER BY created_at DESC
       `,
@@ -102,7 +106,7 @@ export class AgentsRepository {
   async findById(id: string): Promise<AgentRecord | null> {
     const result = await this.pool.query<AgentRow>(
       `
-        SELECT id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations, created_at, updated_at
+        SELECT id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations, requires_approval, created_at, updated_at
         FROM agents
         WHERE id = $1
       `,
@@ -115,7 +119,7 @@ export class AgentsRepository {
   async findByWebhookToken(token: string): Promise<AgentRecord | null> {
     const result = await this.pool.query<AgentRow>(
       `
-        SELECT id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations, created_at, updated_at
+        SELECT id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations, requires_approval, created_at, updated_at
         FROM agents
         WHERE webhook_token = $1
       `,
@@ -139,6 +143,7 @@ export class AgentsRepository {
       tools: string[];
       executionMode: ExecutionMode;
       maxIterations: number;
+      requiresApproval: boolean;
     },
   ): Promise<AgentRecord | null> {
     const result = await this.pool.query<AgentRow>(
@@ -156,9 +161,10 @@ export class AgentsRepository {
             tools = $11::jsonb,
             execution_mode = $12,
             max_iterations = $13,
+            requires_approval = $14,
             updated_at = NOW()
         WHERE id = $1
-        RETURNING id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations, created_at, updated_at
+        RETURNING id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations, requires_approval, created_at, updated_at
       `,
       [
         id,
@@ -174,6 +180,7 @@ export class AgentsRepository {
         JSON.stringify(input.tools),
         input.executionMode,
         input.maxIterations,
+        input.requiresApproval,
       ],
     );
 
@@ -185,7 +192,7 @@ export class AgentsRepository {
       `
         DELETE FROM agents
         WHERE id = $1
-        RETURNING id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations, created_at, updated_at
+        RETURNING id, name, description, instructions, trigger, webhook_token, model, temperature, status, tools, execution_mode, max_iterations, requires_approval, created_at, updated_at
       `,
       [id],
     );

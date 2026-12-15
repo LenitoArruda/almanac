@@ -26,6 +26,7 @@ Oferecer uma plataforma única para gerenciar agentes privados/customizados, com
 - ✅ Loop de execução com estado, objetivo e transições visíveis no histórico de runs (spec 009)
 - ✅ Memória dos agentes como tools: fatos de longo prazo persistidos por agente e notas de curto prazo do run, habilitáveis por agente no modo loop, com seção Memory somente leitura no console (spec 012)
 - ✅ Fonte de dados externa e ingestão de conhecimento: banco vetorial local (Pinecone Local em Docker, **volátil**) e página/API `/rag` para ingerir texto e arquivos `.md`, `.txt`, `.pdf`, `.doc`/`.docx`, listar e remover documentos (spec 013). Os agentes ainda não consultam esse conteúdo Os agentes consultam o corpus pelas tools `rag.search` (busca semântica, top-k trechos) e `rag.list_sources` (só metadados), habilitáveis por agente no modo Loop.
+- ✅ Aprovação prévia por agente (spec 015): com "Require approval" ligado, todo run (manual, webhook, cron ou encadeamento) só gera um plano, sem executar nada, e fica aguardando a decisão humana no console; aprovar executa o agente, rejeitar encerra o run sem executar. O plano orienta, mas não restringe a execução; não há identificação de quem aprova
 - ⏳ Execução de agente (disparo mínimo por trigger webhook/cron implementado; contrato completo pendente)
 - ⏳ Verificação de agente (critério a definir em spec)
 
