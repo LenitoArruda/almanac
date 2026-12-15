@@ -19,7 +19,7 @@
 | ---- | ----- | ---------- | ------------ | ---------- |
 | 1    | 017   | lançada    |              |            |
 | 2    | 018   | lançada    |              |            |
-| 3    | 019   |            |              |            |
+| 3    | 019   | lançada    |              |            |
 
 ## 3. Grafo de dependências
 
@@ -45,3 +45,5 @@
 
 - 2026-12-15 — [017] concluído: RESULTADO ok (commits ea85a80, e75e025, e8e0baf, 3c9a867). Usuário mandou commitar o trabalho local (3c8b421, 7dbf05e). Merge `8a1269b`; QA: lint, types, e2e, evals 50/50, build verdes; web com 1 flake de carga em `tools.test.tsx` (passou isolado e em 2 reruns). os.shell ligado ao prazo rígido (follow-up da 017, commit à parte). Sem push.
 - 2026-12-15 — [018] worktree criado; subagente lançado (background).
+- 2026-12-15 — [018] concluído: RESULTADO ok (commits c69ebf7, 1bb8aec, 5321046, 7159641). Merge `4e8d2d2`; QA: lint, types, test (api+web), e2e, evals 72/72, build verdes. Sem push.
+- 2026-12-15 — [019] worktree criado; subagente lançado (background).
