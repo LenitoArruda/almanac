@@ -3,7 +3,7 @@
 > **Range:** 017-019
 > **Criado em:** 2026-12-15
 > **Branch base:** feat/rag-ingestion @ 0679d11
-> **Status:** running
+> **Status:** partial
 
 ## 1. Specs do range
 
@@ -47,3 +47,12 @@
 - 2026-12-15 — [018] worktree criado; subagente lançado (background).
 - 2026-12-15 — [018] concluído: RESULTADO ok (commits c69ebf7, 1bb8aec, 5321046, 7159641). Merge `4e8d2d2`; QA: lint, types, test (api+web), e2e, evals 72/72, build verdes. Sem push.
 - 2026-12-15 — [019] worktree criado; subagente lançado (background).
+- 2026-12-15 — [019] concluído: RESULTADO ok (68fe49e, 55bf44e, a99f444, 9af40a3, c6032fd). Merge `819aff8`; QA: lint, types, test (api 716 + web), e2e, evals 532/532, build verdes. Sem push.
+
+## 7. Resultado consolidado final
+
+| Spec | Resultado | Merge     | QA    | Pendente                                                                    |
+| ---- | --------- | --------- | ----- | --------------------------------------------------------------------------- |
+| 017  | ok        | `8a1269b` | verde | migration 013 em banco real; QA manual                                      |
+| 018  | ok        | `4e8d2d2` | verde | migration 014 em banco real; QA manual; modelo de raciocínio no verificador |
+| 019  | ok        | `819aff8` | verde | `evals:live` com chave real; QA manual                                      |
