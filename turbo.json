@@ -27,7 +27,10 @@
     "AUTH_LOGIN_LOCK_MINUTES",
     "AUTH_SIGNUP_MAX_PER_HOUR",
     "COOKIE_SAMESITE",
-    "VITE_API_URL"
+    "VITE_API_URL",
+    "EVALS_LIVE",
+    "EVALS_LIVE_TOKEN_CEILING",
+    "EVALS_LIVE_MODEL"
   ],
   "tasks": {
     "build": {
@@ -53,6 +56,9 @@
       "cache": false
     },
     "evals": {
+      "cache": false
+    },
+    "evals:live": {
       "cache": false
     },
     "dev": {

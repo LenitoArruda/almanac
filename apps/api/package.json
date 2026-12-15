@@ -19,6 +19,7 @@
     "test:cov": "vitest run --coverage",
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
     "evals": "vitest run --config ./vitest.config.evals.ts",
+    "evals:live": "node --env-file-if-exists=../../.env ./node_modules/vitest/vitest.mjs run --config ./vitest.config.evals.live.ts",
     "db:migrate": "node --env-file-if-exists=../../.env scripts/migrate.mjs"
   },
   "dependencies": {
