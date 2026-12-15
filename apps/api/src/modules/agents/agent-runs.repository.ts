@@ -10,6 +10,15 @@ export type AgentRunStatus =
   'running' | 'succeeded' | 'failed' | 'awaiting_approval' | 'rejected';
 export type ApprovalDecision = 'approved' | 'rejected';
 
+/** Tokens a run consumed and whether a generation was cut by the output limit (spec 017). */
+export type RunUsage = {
+  inputTokens: number;
+  outputTokens: number;
+  /** At least one call had no provider count and was estimated. */
+  tokensEstimated: boolean;
+  outputTruncated: boolean;
+};
+
 export type AgentRunResponse = {
   id: string;
   agentId: string;
@@ -31,6 +40,11 @@ export type AgentRunResponse = {
   approvalDecision: ApprovalDecision | null;
   decidedAt: string | null;
   rejectionReason: string | null;
+  /** Null for runs from before spec 017. */
+  inputTokens: number | null;
+  outputTokens: number | null;
+  tokensEstimated: boolean | null;
+  outputTruncated: boolean | null;
 };
 
 type RunRow = {
@@ -54,6 +68,10 @@ type RunRow = {
   approval_decision: ApprovalDecision | null;
   decided_at: Date | null;
   rejection_reason: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  tokens_estimated: boolean | null;
+  output_truncated: boolean | null;
 };
 
 /** A run waiting for (or being resumed after) a human decision (spec 015). */
@@ -69,6 +87,8 @@ export type PendingRun = {
   conversationId: string | null;
   originAgentId: string | null;
   originDepth: number | null;
+  /** What the planning phase already consumed; null when nothing was recorded. */
+  usage: RunUsage | null;
 };
 
 export type NewAgentRun = {
@@ -95,7 +115,22 @@ export type AgentRunFinish = AgentRunProgress & {
   output?: string | null;
   error?: string | null;
   durationMs: number;
+  usage?: RunUsage;
 };
+
+/** SQL parameters for the usage columns; all null (keep the stored value) without usage. */
+function usageParams(
+  usage: RunUsage | undefined,
+): [number | null, number | null, boolean | null, boolean | null] {
+  return usage
+    ? [
+        usage.inputTokens,
+        usage.outputTokens,
+        usage.tokensEstimated,
+        usage.outputTruncated,
+      ]
+    : [null, null, null, null];
+}
 
 @Injectable()
 export class AgentRunsRepository {
@@ -146,7 +181,11 @@ export class AgentRunsRepository {
       `
         UPDATE agent_runs
         SET status = $2, state = $3, iterations = $4, transitions = $5::jsonb,
-            output = $6, error = $7, duration_ms = $8
+            output = $6, error = $7, duration_ms = $8,
+            input_tokens = COALESCE($9, input_tokens),
+            output_tokens = COALESCE($10, output_tokens),
+            tokens_estimated = COALESCE($11, tokens_estimated),
+            output_truncated = COALESCE($12, output_truncated)
         WHERE id = $1
       `,
       [
@@ -158,6 +197,7 @@ export class AgentRunsRepository {
         run.output ?? null,
         run.error ?? null,
         run.durationMs,
+        ...usageParams(run.usage),
       ],
     );
   }
@@ -165,16 +205,31 @@ export class AgentRunsRepository {
   /** Parks a planned run: plan stored, status `awaiting_approval` (spec 015). */
   async awaitApproval(
     id: string,
-    data: { plan: string; transitions: RunTransition[]; durationMs: number },
+    data: {
+      plan: string;
+      transitions: RunTransition[];
+      durationMs: number;
+      usage?: RunUsage;
+    },
   ): Promise<void> {
     await this.pool.query(
       `
         UPDATE agent_runs
         SET status = 'awaiting_approval', state = 'awaiting_approval', iterations = 0,
-            plan = $2, transitions = $3::jsonb, duration_ms = $4
+            plan = $2, transitions = $3::jsonb, duration_ms = $4,
+            input_tokens = COALESCE($5, input_tokens),
+            output_tokens = COALESCE($6, output_tokens),
+            tokens_estimated = COALESCE($7, tokens_estimated),
+            output_truncated = COALESCE($8, output_truncated)
         WHERE id = $1
       `,
-      [id, data.plan, JSON.stringify(data.transitions), data.durationMs],
+      [
+        id,
+        data.plan,
+        JSON.stringify(data.transitions),
+        data.durationMs,
+        ...usageParams(data.usage),
+      ],
     );
   }
 
@@ -187,7 +242,8 @@ export class AgentRunsRepository {
     >(
       `
         SELECT id, agent_id, source, status, input, plan, transitions, conversation_history,
-               conversation_id, origin_agent_id, origin_depth
+               conversation_id, origin_agent_id, origin_depth,
+               input_tokens, output_tokens, tokens_estimated, output_truncated
         FROM agent_runs
         WHERE id = $1
       `,
@@ -207,6 +263,15 @@ export class AgentRunsRepository {
       conversationId: row.conversation_id,
       originAgentId: row.origin_agent_id,
       originDepth: row.origin_depth,
+      usage:
+        row.input_tokens === null || row.output_tokens === null
+          ? null
+          : {
+              inputTokens: row.input_tokens,
+              outputTokens: row.output_tokens,
+              tokensEstimated: row.tokens_estimated ?? false,
+              outputTruncated: row.output_truncated ?? false,
+            },
     };
   }
 
@@ -254,7 +319,8 @@ export class AgentRunsRepository {
         SELECT r.id, r.agent_id, r.source, r.status, r.input, r.output, r.error, r.duration_ms,
                r.created_at, r.objective, r.state, r.iterations, r.transitions,
                r.origin_agent_id, o.name AS origin_agent_name, r.conversation_id,
-               r.plan, r.approval_decision, r.decided_at, r.rejection_reason
+               r.plan, r.approval_decision, r.decided_at, r.rejection_reason,
+               r.input_tokens, r.output_tokens, r.tokens_estimated, r.output_truncated
         FROM agent_runs r
         LEFT JOIN agents o ON o.id = r.origin_agent_id
         WHERE r.agent_id = $1
@@ -285,6 +351,10 @@ export class AgentRunsRepository {
       approvalDecision: row.approval_decision,
       decidedAt: row.decided_at ? row.decided_at.toISOString() : null,
       rejectionReason: row.rejection_reason,
+      inputTokens: row.input_tokens,
+      outputTokens: row.output_tokens,
+      tokensEstimated: row.tokens_estimated,
+      outputTruncated: row.output_truncated,
     }));
   }
 }

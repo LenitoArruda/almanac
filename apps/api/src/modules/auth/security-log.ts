@@ -6,7 +6,8 @@ export type SecurityEventType =
   | 'signup_rate_limited'
   | 'access_denied'
   | 'origin_rejected'
-  | 'cross_account_access';
+  | 'cross_account_access'
+  | 'run_limit_exceeded';
 
 /**
  * Fields are deliberately a closed set: never a password, token, webhook token,

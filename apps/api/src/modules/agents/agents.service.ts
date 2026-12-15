@@ -28,6 +28,14 @@ import { AgentTriggerService } from './agent-trigger.service.js';
 import { isKnownToolId } from '../tools/tools.registry.js';
 import { SecurityLog } from '../auth/security-log.js';
 import {
+  RunAdmission,
+  RunLimitError,
+  accountKeyOf,
+  tooManyRuns,
+  type RunLease,
+} from './run-admission.js';
+import { validateRunInputSize } from './run-limits.config.js';
+import {
   AgentRuntimeService,
   isPendingApproval,
 } from './agent-runtime.service.js';
@@ -147,6 +155,7 @@ export class AgentsService {
     private readonly agentTriggerService: AgentTriggerService,
     private readonly agentRuntimeService: AgentRuntimeService,
     private readonly securityLog?: SecurityLog,
+    private readonly runAdmission: RunAdmission = new RunAdmission(),
   ) {}
 
   async create(accountId: string, payload: unknown): Promise<AgentResponse> {
@@ -300,11 +309,24 @@ export class AgentsService {
       });
     }
 
+    // Too-large inputs never reach the model (spec 017, CA1).
+    const sizeIssues = validateRunInputSize(
+      parsed.data,
+      this.runAdmission.limits,
+    );
+    if (sizeIssues.length > 0) {
+      throw new BadRequestException({
+        message: 'Invalid run payload',
+        errors: sizeIssues,
+      });
+    }
+
     const record = await this.getRecordOrThrow(accountId, id);
     if (record.status !== 'active') {
       throw new ConflictException('Only active agents can run');
     }
 
+    const lease = this.acquireRunSlot(record, 'manual');
     try {
       const result = await this.agentRuntimeService.run(
         record,
@@ -323,6 +345,32 @@ export class AgentsService {
     } catch {
       // Details are logged by the runtime; never leak provider errors.
       throw new BadGatewayException('The agent run failed');
+    } finally {
+      // A run that parked in `awaiting_approval` is not running: it frees its slot.
+      lease.release();
+    }
+  }
+
+  /**
+   * Reserves a run slot of the agent's account (spec 017, CA5). A refusal is a
+   * generic `429` and a security log event with the limit and source only.
+   */
+  private acquireRunSlot(
+    record: AgentRecord,
+    source: 'manual' | 'approval',
+  ): RunLease {
+    try {
+      // An approved plan resumes a run that was already counted when it started planning.
+      return this.runAdmission.acquire(accountKeyOf(record), {
+        countStart: source !== 'approval',
+      });
+    } catch (error) {
+      if (!(error instanceof RunLimitError)) throw error;
+      this.securityLog?.event('run_limit_exceeded', {
+        ...(record.ownerId ? { accountId: record.ownerId } : {}),
+        reason: `${error.limit}:${source}`,
+      });
+      throw tooManyRuns();
     }
   }
 
@@ -334,6 +382,8 @@ export class AgentsService {
   ): Promise<{ output: string }> {
     const record = await this.getRecordOrThrow(accountId, id);
     this.assertRunId(runId);
+    // Taken before the run is claimed, so a refusal leaves it awaiting approval.
+    const lease = this.acquireRunSlot(record, 'approval');
     try {
       return {
         output: await this.agentRuntimeService.approve(
@@ -346,6 +396,8 @@ export class AgentsService {
       if (error instanceof HttpException) throw error;
       // Details are logged by the runtime; never leak provider errors.
       throw new BadGatewayException('The agent run failed');
+    } finally {
+      lease.release();
     }
   }
 

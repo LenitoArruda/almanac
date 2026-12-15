@@ -91,16 +91,18 @@ export const updateAgentSchema = z
     message: 'at least one field must be provided',
   });
 
+// The size of run inputs is checked against the configurable limits of spec 017
+// (`validateRunInputSize`), not with fixed numbers here.
 export const conversationTurnSchema = z
   .object({
     role: z.enum(['user', 'assistant']),
-    content: z.string().min(1).max(20000),
+    content: z.string().min(1),
   })
   .strict();
 
 export const runAgentSchema = z
   .object({
-    input: z.string().trim().min(1).max(20000),
+    input: z.string().trim().min(1),
     // Earlier turns of the conversation; the server keeps no conversation state.
     history: z.array(conversationTurnSchema).max(40).optional(),
     // Groups the runs of one conversation in the run history.

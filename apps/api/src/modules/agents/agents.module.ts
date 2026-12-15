@@ -13,6 +13,7 @@ import { AgentsRepository } from './agents.repository.js';
 import { AgentsService } from './agents.service.js';
 import { AgentRuntimeService } from './agent-runtime.service.js';
 import { AgentTriggerService } from './agent-trigger.service.js';
+import { RunAdmission } from './run-admission.js';
 
 @Module({
   imports: [ScheduleModule.forRoot(), RagModule],
@@ -28,6 +29,7 @@ import { AgentTriggerService } from './agent-trigger.service.js';
     AgentRunsRepository,
     AgentMemoryRepository,
     AgentMemoryService,
+    RunAdmission,
     AgentsService,
     AgentRuntimeService,
     AgentTriggerService,

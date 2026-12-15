@@ -14,6 +14,7 @@ import { AgentTriggerService } from './agent-trigger.service.js';
 import { AgentRuntimeService } from './agent-runtime.service.js';
 import type { AccountPrincipal } from '../auth/auth.types.js';
 import { SecurityLog } from '../auth/security-log.js';
+import { RunAdmission } from './run-admission.js';
 import type { AgentRecord } from './agent.types.js';
 
 const OWNER = '99999999-9999-4999-8999-999999999999';
@@ -108,6 +109,7 @@ describe('AgentsController (integration)', () => {
         { provide: AgentTriggerService, useValue: triggerService },
         { provide: AgentRuntimeService, useValue: runtimeService },
         { provide: SecurityLog, useValue: securityLog },
+        RunAdmission,
       ],
     }).compile();
 
@@ -364,10 +366,11 @@ describe('AgentsController (integration)', () => {
       .expect(202);
 
     expect(response.body).toEqual({ accepted: true, agentId: record.id });
-    expect(runtimeService.invoke).toHaveBeenCalledWith(record, {
-      source: 'webhook',
-      payload: { hello: 'world' },
-    });
+    expect(runtimeService.invoke).toHaveBeenCalledWith(
+      record,
+      { source: 'webhook', payload: { hello: 'world' } },
+      expect.objectContaining({ release: expect.any(Function) }),
+    );
   });
 
   it('POST /webhooks/agents/:token returns 404 for unknown token', async () => {
@@ -453,7 +456,163 @@ describe('AgentsController (integration)', () => {
       expect(runtimeService.invoke).toHaveBeenCalledWith(
         record,
         expect.objectContaining({ source: 'webhook' }),
+        expect.anything(),
       );
+    });
+  });
+
+  describe('run limits (spec 017)', () => {
+    const run = '/agents/11111111-1111-4111-8111-111111111111/run';
+    const active = () => makeRecord({ status: 'active' });
+
+    it('answers 400 and never runs when the input or the input plus history is too long (CA1)', async () => {
+      repository.findById.mockResolvedValue(active());
+      const tooLong = await request(app.getHttpServer())
+        .post(run)
+        .send({ input: 'x'.repeat(20_001) })
+        .expect(400);
+      expect(tooLong.body.errors).toEqual([
+        expect.objectContaining({ path: 'input' }),
+      ]);
+      const turn = { role: 'user', content: 'y'.repeat(20_000) };
+      const aggregate = await request(app.getHttpServer())
+        .post(run)
+        .send({ input: 'z'.repeat(20_000), history: [turn, turn, turn] })
+        .expect(400);
+      expect(aggregate.body.errors).toEqual([
+        expect.objectContaining({ path: 'history' }),
+      ]);
+      expect(runtimeService.run).not.toHaveBeenCalled();
+    });
+
+    it('keeps the current behavior inside the limits, exactly at them (CA1)', async () => {
+      repository.findById.mockResolvedValue(active());
+      runtimeService.run.mockResolvedValue('done');
+      const turn = { role: 'user', content: 'y'.repeat(20_000) };
+      await request(app.getHttpServer())
+        .post(run)
+        .send({ input: 'z'.repeat(20_000), history: [turn, turn] })
+        .expect(200);
+    });
+
+    it('answers 413 to a webhook payload over the limit without running (CA1)', async () => {
+      repository.findByWebhookToken.mockResolvedValue(
+        makeRecord({
+          trigger: { webhook: { enabled: true, token: 'secret-token' } },
+        }),
+      );
+      await request(app.getHttpServer())
+        .post('/webhooks/agents/secret-token')
+        .send({ text: 'x'.repeat(20_001) })
+        .expect(413);
+      expect(runtimeService.invoke).not.toHaveBeenCalled();
+    });
+
+    it('answers 429 to the 6th simultaneous manual run and frees the slot afterwards (CA5)', async () => {
+      repository.findById.mockResolvedValue(active());
+      const release: (() => void)[] = [];
+      runtimeService.run.mockImplementation(
+        () =>
+          new Promise<string>((resolve) => release.push(() => resolve('ok'))),
+      );
+      const http = app.getHttpServer();
+      const inFlight = Array.from({ length: 5 }, () =>
+        request(http)
+          .post(run)
+          .send({ input: 'hi' })
+          .then((r) => r),
+      );
+      await vi.waitFor(() => expect(release).toHaveLength(5));
+      const refused = await request(http).post(run).send({ input: 'hi' });
+      expect(refused.status).toBe(429);
+      expect(refused.body.message).toBe(
+        'Too many runs. Try again in a moment.',
+      );
+      expect(securityLog.event).toHaveBeenCalledWith('run_limit_exceeded', {
+        accountId: OWNER,
+        reason: 'concurrent_runs:manual',
+      });
+      release.forEach((done) => done());
+      await Promise.all(inFlight);
+    });
+
+    it('does not count a run waiting for approval as running (CA5)', async () => {
+      repository.findById.mockResolvedValue(
+        makeRecord({ status: 'active', requiresApproval: true }),
+      );
+      runtimeService.run.mockResolvedValue({
+        pending: true,
+        runId: '22222222-2222-4222-8222-222222222222',
+        plan: '1. Do it',
+      });
+      for (let i = 0; i < 6; i += 1) {
+        await request(app.getHttpServer())
+          .post(run)
+          .send({ input: 'hi' })
+          .expect(202);
+      }
+    });
+
+    it('answers 429 from the 31st run started in a minute (CA5)', async () => {
+      repository.findById.mockResolvedValue(active());
+      runtimeService.run.mockResolvedValue('ok');
+      for (let i = 0; i < 30; i += 1) {
+        await request(app.getHttpServer())
+          .post(run)
+          .send({ input: 'hi' })
+          .expect(200);
+      }
+      await request(app.getHttpServer())
+        .post(run)
+        .send({ input: 'hi' })
+        .expect(429);
+    });
+
+    it('answers 429 to the 11th webhook call of one agent in a minute, without running it (CA5)', async () => {
+      const record = makeRecord({
+        trigger: { webhook: { enabled: true, token: 'secret-token' } },
+      });
+      repository.findByWebhookToken.mockResolvedValue(record);
+      for (let i = 0; i < 10; i += 1) {
+        await request(app.getHttpServer())
+          .post('/webhooks/agents/secret-token')
+          .send({})
+          .expect(202);
+      }
+      await request(app.getHttpServer())
+        .post('/webhooks/agents/secret-token')
+        .send({})
+        .expect(429);
+      expect(runtimeService.invoke).toHaveBeenCalledTimes(10);
+      expect(securityLog.event).toHaveBeenCalledWith('run_limit_exceeded', {
+        accountId: OWNER,
+        reason: 'webhook_calls_per_minute:webhook',
+      });
+    });
+
+    it('answers 429 to an approval over the simultaneity limit before claiming the run (CA5)', async () => {
+      repository.findById.mockResolvedValue(active());
+      const release: (() => void)[] = [];
+      runtimeService.run.mockImplementation(
+        () =>
+          new Promise<string>((resolve) => release.push(() => resolve('ok'))),
+      );
+      const http = app.getHttpServer();
+      const inFlight = Array.from({ length: 5 }, () =>
+        request(http)
+          .post(run)
+          .send({ input: 'hi' })
+          .then((r) => r),
+      );
+      await vi.waitFor(() => expect(release).toHaveLength(5));
+      await request(http)
+        .post(
+          `${run.replace('/run', '')}/runs/22222222-2222-4222-8222-222222222222/approve`,
+        )
+        .expect(429);
+      expect(runtimeService.approve).not.toHaveBeenCalled();
+      release.forEach((done) => done());
+      await Promise.all(inFlight);
     });
   });
 });

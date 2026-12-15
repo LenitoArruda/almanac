@@ -1,3 +1,5 @@
+import type { TokenMeterPort } from '../agents/run-meter.js';
+
 /** Memory operations available to the tools of one run (spec 012). */
 export type RunMemory = {
   /** Long-term: upserts a fact for the run's agent. */
@@ -33,4 +35,10 @@ export type ToolContext = {
   memory: RunMemory;
   /** Present when the RAG module is wired in. */
   rag?: RunRag;
+  /** Token budget of the run: tools that call a model check and record it (spec 017, CA3). */
+  tokens?: TokenMeterPort;
+  /** Aborted when the run reaches its time limit; tools must stop what they are doing (spec 017, CA6). */
+  signal?: AbortSignal;
+  /** Output tokens allowed in one generation, also for tools that call a model. */
+  maxOutputTokens?: number;
 };

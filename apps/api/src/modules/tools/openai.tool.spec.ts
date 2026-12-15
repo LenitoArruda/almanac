@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { LimitReachedError } from '../agents/run-limits.config.js';
+import { TokenMeter } from '../agents/run-meter.js';
 import {
   openaiInputSchema,
   readOpenaiToolConfig,
@@ -67,6 +69,60 @@ describe('runOpenai', () => {
     await expect(
       runOpenai({ prompt: 'hi' }, config, env, ok({ nope: true }) as never),
     ).rejects.toThrow('unexpected response');
+  });
+});
+
+describe('runOpenai inside a run (spec 017)', () => {
+  const usageBody = {
+    ...body,
+    usage: { total_tokens: 42, prompt_tokens: 30, completion_tokens: 12 },
+  };
+
+  it('records the provider tokens in the run budget (CA3/CA4)', async () => {
+    const tokens = new TokenMeter(1000);
+    await runOpenai({ prompt: 'hi' }, config, env, ok(usageBody) as never, {
+      tokens,
+    });
+    expect(tokens.tokens).toEqual({
+      inputTokens: 30,
+      outputTokens: 12,
+      estimated: false,
+    });
+  });
+
+  it('estimates when the provider sends only a total', async () => {
+    const tokens = new TokenMeter(1000);
+    await runOpenai({ prompt: 'hi' }, config, env, ok(body) as never, {
+      tokens,
+    });
+    expect(tokens.tokens.estimated).toBe(true);
+    expect(tokens.total).toBe(42);
+  });
+
+  it('does not call OpenAI once the budget is spent', async () => {
+    const tokens = new TokenMeter(10);
+    tokens.record(
+      { inputTokens: 10, outputTokens: 0 },
+      { input: 0, output: 0 },
+    );
+    const fetchImpl = ok(body);
+    await expect(
+      runOpenai({ prompt: 'hi' }, config, env, fetchImpl as never, { tokens }),
+    ).rejects.toBeInstanceOf(LimitReachedError);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('caps max_tokens by the per-generation limit and forwards the run signal', async () => {
+    const fetchImpl = ok(body);
+    const controller = new AbortController();
+    await runOpenai({ prompt: 'hi' }, config, env, fetchImpl as never, {
+      maxOutputTokens: 50,
+      signal: controller.signal,
+    });
+    const [, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string).max_tokens).toBe(50);
+    controller.abort();
+    expect(init.signal?.aborted).toBe(true);
   });
 });
 

@@ -65,6 +65,7 @@ const pendingRun = (overrides: Partial<PendingRun> = {}): PendingRun => ({
   conversationId: null,
   originAgentId: null,
   originDepth: null,
+  usage: null,
   ...overrides,
 });
 
