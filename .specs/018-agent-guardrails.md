@@ -1,9 +1,9 @@
 # 018 - Guardrails de entrada e de saída dos agentes
 
-- **Status:** draft
+- **Status:** ready
 - **Data:** 2026-12-15
 - **Atualizado em:** 2026-12-15
-- **Aprovação:** pendente. Pedido direto do usuário no chat ("guardrails de entrada: input do run + instruções do agente; guardrails de saída: baseado em possíveis guardrails do agente via instruções e também da saída em si"). Fatia 3 de 4 do épico de segurança (mapa em [.plans/016-agent-security-breakdown.md](../.plans/016-agent-security-breakdown.md)). Decisão do usuário no chat que vale aqui: **violação na saída bloqueia e falha o run** (a resposta não é entregue).
+- **Aprovação:** aprovada pelo usuário no chat em 2026-12-15, com as propostas das decisões abertas valendo até o usuário decidir diferente. Origem: Pedido direto do usuário no chat ("guardrails de entrada: input do run + instruções do agente; guardrails de saída: baseado em possíveis guardrails do agente via instruções e também da saída em si"). Fatia 3 de 4 do épico de segurança (mapa em [.plans/016-agent-security-breakdown.md](../.plans/016-agent-security-breakdown.md)). Decisão do usuário no chat que vale aqui: **violação na saída bloqueia e falha o run** (a resposta não é entregue).
 - **Relacionado:** [016-account-auth-and-isolation.md](./016-account-auth-and-isolation.md) (depende), [017-agent-cost-and-time-limits.md](./017-agent-cost-and-time-limits.md) (depende), [005-agent-trigger-chain.md](./005-agent-trigger-chain.md), [009-agent-loop-and-state.md](./009-agent-loop-and-state.md), [014-agent-cache.md](./014-agent-cache.md), [015-agent-approval.md](./015-agent-approval.md), [RULES.md](../.docs/RULES.md)
 
 ## 1. Contexto e problema
