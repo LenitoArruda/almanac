@@ -17,7 +17,7 @@
 
 | Onda | Specs | Lançada em | Concluída em | Merge/push |
 | ---- | ----- | ---------- | ------------ | ---------- |
-| 1    | 017   |            |              |            |
+| 1    | 017   | lançada    |              |            |
 | 2    | 018   |            |              |            |
 | 3    | 019   |            |              |            |
 
@@ -36,6 +36,7 @@
 ## 5. Log de progresso
 
 - 2026-12-15 — orquestração criada.
+- 2026-12-15 — [017] worktree `../almanac-spec-017` criado; subagente lançado (background).
 
 ## 6. Resultado consolidado
 
