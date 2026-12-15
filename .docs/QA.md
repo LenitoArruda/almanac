@@ -10,17 +10,17 @@ Este documento define como validar mudanças no projeto.
 
 Execute na raiz do monorepo:
 
-| Comando               | O que faz                               |
-| --------------------- | --------------------------------------- |
-| `bun run lint`        | Lint em todos os workspaces             |
-| `bun run code:fix`    | ESLint `--fix` + Prettier               |
-| `bun run types:check` | Checagem de tipos                       |
-| `bun run test`        | Testes unitários (Vitest)               |
-| `bun run test:watch`  | Testes em modo watch                    |
-| `bun run test:e2e`    | Testes end-to-end                       |
-| `bun run evals`       | Evals de segurança e isolamento (API)   |
-| `bun run build`       | Build dos workspaces                    |
-| `bun run format`      | Formata `**/*.{ts,tsx,md}` com Prettier |
+| Comando               | O que faz                                      |
+| --------------------- | ---------------------------------------------- |
+| `bun run lint`        | Lint em todos os workspaces                    |
+| `bun run code:fix`    | ESLint `--fix` + Prettier                      |
+| `bun run types:check` | Checagem de tipos                              |
+| `bun run test`        | Testes unitários (Vitest)                      |
+| `bun run test:watch`  | Testes em modo watch                           |
+| `bun run test:e2e`    | Testes end-to-end                              |
+| `bun run evals`       | Evals de segurança, isolamento e limites (API) |
+| `bun run build`       | Build dos workspaces                           |
+| `bun run format`      | Formata `**/*.{ts,tsx,md}` com Prettier        |
 
 Comandos por workspace (exemplos):
 
@@ -40,7 +40,7 @@ bunx turbo run build --filter=api
 - [ ] `bun run types:check` passou.
 - [ ] `bun run test` passou (ou foi registrado bloqueio real).
 - [ ] `bun run test:e2e` passou quando a mudança afetar a API.
-- [ ] `bun run evals` passou quando a mudança afetar a API (rotas, autenticação, dados por conta).
+- [ ] `bun run evals` passou quando a mudança afetar a API (rotas, autenticação, dados por conta, limites de custo e tempo dos runs).
 - [ ] `bun run build` passou.
 - [ ] Mudança de comportamento tem teste.
 - [ ] Documentação afetada foi atualizada.

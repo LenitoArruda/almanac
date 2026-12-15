@@ -1,6 +1,7 @@
 import { RagService, type RagScope } from '../rag/rag.service.js';
 import { CacheService } from '../cache/cache.service.js';
 import { AccountDirectory } from '../auth/account-directory.js';
+import { SecurityLog } from '../auth/security-log.js';
 import {
   ConflictException,
   Injectable,
@@ -21,6 +22,7 @@ import {
   AgentRunsRepository,
   type AgentRunSource,
   type PendingRun,
+  type RunUsage,
 } from './agent-runs.repository.js';
 import {
   AgentMemoryService,
@@ -38,6 +40,15 @@ import {
   type LoopSnapshot,
   type RunTransition,
 } from './agent-loop.js';
+import {
+  RunAdmission,
+  RunLimitError,
+  accountKeyOf,
+  type RunLease,
+} from './run-admission.js';
+import { RunDeadline } from './run-deadline.js';
+import { LimitReachedError, type RunLimits } from './run-limits.config.js';
+import { TokenMeter } from './run-meter.js';
 
 export type AgentInvocationInput = {
   source: 'webhook' | 'cron';
@@ -47,13 +58,60 @@ export type AgentInvocationInput = {
 const MAX_STORED_ERROR = 500;
 const MAX_STORED_VALUE = 2000;
 const DEFAULT_MAX_ITERATIONS = 10;
-const DEFAULT_MAX_DURATION_MS = 120_000;
 const DEFAULT_CHAIN_MAX_DEPTH = 5;
 const MAX_STORED_PLAN = 10_000;
 const MAX_REJECTION_REASON = 500;
 
 /** Set when a run was started by another agent's trigger (spec 005). */
 export type RunOrigin = { agentId: string; depth: number };
+
+/** Per-run limits handed to every model call made on behalf of the run (spec 017). */
+type RunBounds = {
+  limits: RunLimits;
+  meter: TokenMeter;
+  deadline: RunDeadline;
+  /** Some generation of the run was cut by the output token limit. */
+  truncated: boolean;
+};
+
+/** Characters sent to the model in one generation, for the token estimate. */
+function inputChars(
+  instructions: string,
+  input: Parameters<Agent['generate']>[0],
+): number {
+  if (typeof input === 'string') return instructions.length + input.length;
+  if (Array.isArray(input)) {
+    return (
+      instructions.length +
+      input.reduce(
+        (sum, item) =>
+          sum +
+          (typeof item === 'string'
+            ? item.length
+            : typeof (item as { content?: unknown }).content === 'string'
+              ? (item as { content: string }).content.length
+              : JSON.stringify(item).length),
+        0,
+      )
+    );
+  }
+  return instructions.length + JSON.stringify(input).length;
+}
+
+/** Tokens of this run so far plus what an earlier phase (the plan) already used. */
+function usageOf(
+  meter: TokenMeter,
+  truncated: boolean,
+  previous?: RunUsage | null,
+): RunUsage {
+  const now = meter.tokens;
+  return {
+    inputTokens: now.inputTokens + (previous?.inputTokens ?? 0),
+    outputTokens: now.outputTokens + (previous?.outputTokens ?? 0),
+    tokensEstimated: now.estimated || (previous?.tokensEstimated ?? false),
+    outputTruncated: truncated || (previous?.outputTruncated ?? false),
+  };
+}
 
 /** A run that stopped after planning and waits for a human decision (spec 015). */
 export type PendingApproval = { pending: true; runId: string; plan: string };
@@ -316,6 +374,8 @@ export class AgentRuntimeService {
     private readonly ragService?: RagService,
     private readonly cacheService?: CacheService,
     private readonly accountDirectory?: AccountDirectory,
+    private readonly runAdmission: RunAdmission = new RunAdmission(),
+    private readonly securityLog?: SecurityLog,
   ) {}
 
   private get chainMaxDepth(): number {
@@ -332,11 +392,46 @@ export class AgentRuntimeService {
     );
   }
 
-  private get maxDurationMs(): number {
-    return positiveInt(
-      process.env.AGENT_LOOP_MAX_DURATION_MS,
-      DEFAULT_MAX_DURATION_MS,
-    );
+  /** Limits of a run, read from the environment each time (spec 017, CA8). */
+  private get limits(): RunLimits {
+    return this.runAdmission.limits;
+  }
+
+  /**
+   * A fresh token budget and time limit. Every execution gets its own, so the
+   * wait for a human decision never counts and an approved run starts whole (CA7).
+   */
+  private newBounds(): RunBounds {
+    const limits = this.limits;
+    return {
+      limits,
+      meter: new TokenMeter(limits.tokenBudget),
+      deadline: new RunDeadline(limits.maxDurationMs),
+      truncated: false,
+    };
+  }
+
+  /**
+   * Admission of a run nobody waits on (cron, agent chain): one that exceeds a
+   * limit is dropped and recorded in the security log, never queued (spec 017, CA5).
+   */
+  private admitOrDrop(
+    agent: AgentRecord,
+    source: 'cron' | 'agent',
+  ): RunLease | null {
+    try {
+      return this.runAdmission.acquire(accountKeyOf(agent));
+    } catch (error) {
+      if (!(error instanceof RunLimitError)) throw error;
+      this.securityLog?.event('run_limit_exceeded', {
+        ...(agent.ownerId ? { accountId: agent.ownerId } : {}),
+        reason: `${error.limit}:${source}`,
+      });
+      this.logger.warn(
+        `Agent ${agent.id} ${source} run dropped: ${error.limit}`,
+      );
+      return null;
+    }
   }
 
   /** Cache partition of the agent's account; agents from before accounts share one (spec 016). */
@@ -356,21 +451,36 @@ export class AgentRuntimeService {
 
   /**
    * One model generation, served from the cache when the same input was already
-   * answered (spec 014). An empty reply is never cached.
+   * answered (spec 014). An empty or truncated reply is never cached. Every
+   * call is bounded (spec 017): no new call after the token budget, the output
+   * capped per generation, aborted at the run's time limit, and its tokens
+   * counted (a cache hit costs none).
    */
   private async generate(
     agent: AgentRecord,
     model: Agent,
     mode: 'single_shot' | 'loop' | 'plan',
     input: Parameters<Agent['generate']>[0],
-  ): Promise<{ text: string; cache?: CacheLayerName }> {
-    const call = async () => ({
-      text: (
-        await model.generate(input, {
-          modelSettings: { temperature: agent.temperature },
-        })
-      ).text,
-    });
+    bounds: RunBounds,
+  ): Promise<{ text: string; cache?: CacheLayerName; truncated?: boolean }> {
+    bounds.meter.ensureAvailable();
+    const call = async () => {
+      const result = await model.generate(input, {
+        modelSettings: {
+          temperature: agent.temperature,
+          maxOutputTokens: bounds.limits.maxOutputTokens,
+        },
+        abortSignal: bounds.deadline.signal,
+      });
+      bounds.meter.record(result.totalUsage ?? result.usage, {
+        input: inputChars(agent.instructions, input),
+        output: result.text.length,
+      });
+      return {
+        text: result.text,
+        ...(result.finishReason === 'length' ? { truncated: true } : {}),
+      };
+    };
     if (!this.cacheService) return call();
     const { value, source } = await this.cacheService.getOrCompute(
       'llm',
@@ -382,9 +492,12 @@ export class AgentRuntimeService {
         instructions: agent.instructions,
         mode,
         input,
+        maxOutputTokens: bounds.limits.maxOutputTokens,
       },
       call,
-      { cacheable: (reply) => reply.text.trim().length > 0 },
+      {
+        cacheable: (reply) => reply.text.trim().length > 0 && !reply.truncated,
+      },
     );
     return source === 'origin' ? value : { ...value, cache: source };
   }
@@ -468,17 +581,28 @@ export class AgentRuntimeService {
       iterations: 0,
       transitions: [...transitions],
     });
+    const bounds = this.newBounds();
     try {
       const tools =
         agent.executionMode === 'loop'
           ? describeEnabledTools(effectiveToolIds(agent.tools))
           : [];
-      const result = await this.generate(
-        agent,
-        this.buildAgent(agent),
-        'plan',
-        buildPlanningPrompt(prompt, tools, conversation),
+      const result = await bounds.deadline.race(
+        this.generate(
+          agent,
+          this.buildAgent(agent),
+          'plan',
+          buildPlanningPrompt(prompt, tools, conversation),
+          bounds,
+        ),
       );
+      if (result.truncated) {
+        // A human cannot approve a plan that was cut off (spec 017, CA2).
+        bounds.truncated = true;
+        throw new AgentRunFailedError(
+          'The plan was cut off by the output token limit',
+        );
+      }
       const plan = clipPlan(result.text);
       if (plan.length === 0) {
         throw new AgentRunFailedError('The model returned an empty plan');
@@ -493,28 +617,35 @@ export class AgentRuntimeService {
         plan,
         transitions,
         durationMs: Date.now() - startedAt,
+        usage: usageOf(bounds.meter, bounds.truncated),
       });
       this.logger.log(
         `Agent ${agent.id} (${agent.name}) via ${source} is waiting for approval (run ${runId})`,
       );
       return { pending: true, runId, plan };
     } catch (error) {
-      move('planning', 'failed', 'unrecoverable error');
+      // Time or token budget reached while planning: exhausted, not failed (spec 017, CA6).
+      const limit = error instanceof LimitReachedError ? error : null;
+      if (limit) move('planning', 'exhausted', limit.reason);
+      else move('planning', 'failed', 'unrecoverable error');
       try {
         await this.runsRepository.finish(runId, {
-          state: 'failed',
+          state: limit ? 'exhausted' : 'failed',
           iterations: 0,
           transitions,
           status: 'failed',
-          error: sanitizeRunError(error),
+          error: limit ? limit.reason : sanitizeRunError(error),
           durationMs: Date.now() - startedAt,
+          usage: usageOf(bounds.meter, bounds.truncated),
         });
       } catch (recordError) {
         this.warnRecord(agent, recordError);
       }
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`Agent ${agent.id} planning failed: ${message}`);
-      throw error;
+      throw limit ? new AgentRunFailedError(limit.reason) : error;
+    } finally {
+      bounds.deadline.dispose();
     }
   }
 
@@ -604,6 +735,36 @@ export class AgentRuntimeService {
     resume?: PendingRun,
   ): Promise<string> {
     const startedAt = Date.now();
+    const bounds = this.newBounds();
+    try {
+      return await this.runLoopBounded(
+        agent,
+        source,
+        prompt,
+        origin,
+        conversation,
+        conversationId,
+        resume,
+        bounds,
+        startedAt,
+      );
+    } finally {
+      bounds.deadline.dispose();
+    }
+  }
+
+  private async runLoopBounded(
+    agent: AgentRecord,
+    source: AgentRunSource,
+    prompt: string,
+    origin: RunOrigin | undefined,
+    conversation: ConversationTurn[],
+    conversationId: string | undefined,
+    resume: PendingRun | undefined,
+    bounds: RunBounds,
+    startedAt: number,
+  ): Promise<string> {
+    const { limits, meter, deadline } = bounds;
     const plan = resume?.plan ?? undefined;
     const runId = resume
       ? resume.id
@@ -647,7 +808,9 @@ export class AgentRuntimeService {
         agent.executionMode === 'loop'
           ? Math.min(agent.maxIterations, this.maxIterations)
           : 1,
-      maxDurationMs: this.maxDurationMs,
+      maxDurationMs: limits.maxDurationMs,
+      deadline,
+      ensureTokens: () => meter.ensureAvailable(),
       now: Date.now,
       clip: clipStoredValue,
       sanitizeArgs: sanitizeStoredArgs,
@@ -675,11 +838,14 @@ export class AgentRuntimeService {
               : plan
                 ? `${objective}\n\n${approvedPlanSection(plan)}`
                 : objective,
+            bounds,
           );
+          if (result.truncated) bounds.truncated = true;
           return {
             kind: 'final',
             answer: result.text,
             ...(result.cache ? { cache: result.cache } : {}),
+            ...(result.truncated ? { truncated: true } : {}),
           };
         }
         const perception = buildPerception(
@@ -690,7 +856,23 @@ export class AgentRuntimeService {
           await this.loadMemory(agent, runMemory.notes()),
           plan,
         );
-        const result = await this.generate(agent, model, 'loop', perception);
+        const result = await this.generate(
+          agent,
+          model,
+          'loop',
+          perception,
+          bounds,
+        );
+        if (result.truncated) {
+          // A cut-off reply is not a decision: flag it and let the loop retry
+          // within the token budget (spec 017, CA2).
+          bounds.truncated = true;
+          return {
+            kind: 'invalid',
+            reason: 'the reply was cut off by the output token limit',
+            truncated: true,
+          };
+        }
         const decision = parseDecision(result.text, activeTools);
         return result.cache ? { ...decision, cache: result.cache } : decision;
       },
@@ -699,6 +881,9 @@ export class AgentRuntimeService {
           agentId: agent.id,
           memory: runMemory,
           ...(rag ? { rag } : {}),
+          tokens: meter,
+          signal: deadline.signal,
+          maxOutputTokens: limits.maxOutputTokens,
         }),
       takeActCache: () => {
         const cache = actCache;
@@ -717,7 +902,13 @@ export class AgentRuntimeService {
         : {}),
     });
 
-    await this.recordFinish(runId, agent, outcome, Date.now() - startedAt);
+    await this.recordFinish(
+      runId,
+      agent,
+      outcome,
+      Date.now() - startedAt,
+      usageOf(meter, bounds.truncated, resume?.usage),
+    );
     const output = this.settle(agent, source, outcome);
     // Chained after a successful run; never delays or affects this run (spec 005).
     if (agent.trigger?.agent?.enabled) {
@@ -780,10 +971,25 @@ export class AgentRuntimeService {
         this.logger.warn(`${label} skipped: target belongs to another account`);
         return;
       }
-      await this.execute(target, 'agent', output, {
-        agentId: agent.id,
-        depth: depth + 1,
-      });
+      if (output.length > this.limits.maxInputChars) {
+        // The next agent's input obeys the same size limit as any other run (spec 017, CA1).
+        this.securityLog?.event('run_limit_exceeded', {
+          ...(agent.ownerId ? { accountId: agent.ownerId } : {}),
+          reason: 'input_too_large:agent',
+        });
+        this.logger.warn(`${label} skipped: the output is too large to chain`);
+        return;
+      }
+      const lease = this.admitOrDrop(target, 'agent');
+      if (!lease) return;
+      try {
+        await this.execute(target, 'agent', output, {
+          agentId: agent.id,
+          depth: depth + 1,
+        });
+      } finally {
+        lease.release();
+      }
     } catch (error) {
       // The failed run is already in the target's history.
       const message = error instanceof Error ? error.message : String(error);
@@ -862,9 +1068,10 @@ export class AgentRuntimeService {
     agent: AgentRecord,
     outcome: LoopOutcome,
     durationMs: number,
+    usage: RunUsage,
   ): Promise<void> {
     if (!runId) return;
-    const base = { ...outcome.snapshot, durationMs };
+    const base = { ...outcome.snapshot, durationMs, usage };
     try {
       if (outcome.state === 'achieved') {
         await this.runsRepository.finish(runId, {
@@ -892,7 +1099,34 @@ export class AgentRuntimeService {
     this.logger.warn(`Could not record run for agent ${agent.id}: ${message}`);
   }
 
-  async invoke(agent: AgentRecord, input: AgentInvocationInput): Promise<void> {
+  /**
+   * Runs a webhook or cron invocation. The webhook controller reserves the run
+   * slot itself (it must answer 429 before accepting), hands the lease here and
+   * releases it; a cron firing reserves its own and is dropped when over a
+   * limit (spec 017, CA5).
+   */
+  async invoke(
+    agent: AgentRecord,
+    input: AgentInvocationInput,
+    lease?: RunLease,
+  ): Promise<void> {
+    if (lease) return this.invokeAdmitted(agent, input);
+    const held =
+      input.source === 'cron'
+        ? this.admitOrDrop(agent, 'cron')
+        : this.runAdmission.acquire(accountKeyOf(agent));
+    if (!held) return;
+    try {
+      await this.invokeAdmitted(agent, input);
+    } finally {
+      held.release();
+    }
+  }
+
+  private async invokeAdmitted(
+    agent: AgentRecord,
+    input: AgentInvocationInput,
+  ): Promise<void> {
     const prompt =
       input.source === 'webhook'
         ? `Webhook trigger payload:\n${JSON.stringify(input.payload ?? null)}`

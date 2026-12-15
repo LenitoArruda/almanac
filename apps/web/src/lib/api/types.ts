@@ -97,6 +97,8 @@ export type RunTransition = {
   observation?: string;
   /** Cache layer that served this step (spec 014); absent when the origin answered. */
   cache?: "redis" | "postgres";
+  /** The model reply of this step was cut by the output token limit (spec 017). */
+  truncated?: boolean;
 };
 
 export type AgentRun = {
@@ -121,6 +123,15 @@ export type AgentRun = {
   approvalDecision: "approved" | "rejected" | null;
   decidedAt: string | null;
   rejectionReason: string | null;
+  /**
+   * Tokens the run consumed (spec 017). Absent or null for runs from before the
+   * limits existed; `tokensEstimated` means the provider gave no count.
+   */
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  tokensEstimated?: boolean | null;
+  /** Some generation of the run was cut by the output token limit. */
+  outputTruncated?: boolean | null;
 };
 
 export type ConversationTurn = { role: "user" | "assistant"; content: string };

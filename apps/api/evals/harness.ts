@@ -19,6 +19,11 @@ import { buildCorsOptions } from '../src/cors.js';
 import { AgentRuntimeService } from '../src/modules/agents/agent-runtime.service.js';
 import { AgentRunsRepository } from '../src/modules/agents/agent-runs.repository.js';
 import { AgentTriggerService } from '../src/modules/agents/agent-trigger.service.js';
+import { InMemoryAgentRuns } from '../src/modules/agents/agent-runs.store.fake.js';
+import {
+  RUN_ADMISSION_OPTIONS,
+  RunAdmission,
+} from '../src/modules/agents/run-admission.js';
 import { AgentMemoryRepository } from '../src/modules/agents/agent-memory.repository.js';
 import { AgentMemoryService } from '../src/modules/agents/agent-memory.service.js';
 import { AgentsRepository } from '../src/modules/agents/agents.repository.js';
@@ -193,14 +198,42 @@ export class RuntimeStub {
     agentId: string;
     decidedBy: string;
   }[] = [];
+  /** When set, runs and webhook invocations stay in progress until `finishAll()`. */
+  hold = false;
+  /** When set, manual runs answer like an agent that waits for plan approval (spec 015). */
+  parkForApproval = false;
+  private readonly waiting: (() => void)[] = [];
 
-  run(agent: AgentRecord, input: string): Promise<string> {
-    this.runs.push({ agentId: agent.id, ownerId: agent.ownerId, input });
-    return Promise.resolve('ok');
+  /** Ends every run held by `hold`. */
+  finishAll(): void {
+    this.waiting.splice(0).forEach((done) => done());
   }
-  invoke(agent: AgentRecord): Promise<void> {
+  get held(): number {
+    return this.waiting.length;
+  }
+  private maybeHold(): Promise<void> {
+    if (!this.hold) return Promise.resolve();
+    return new Promise<void>((resolve) => this.waiting.push(resolve));
+  }
+
+  async run(
+    agent: AgentRecord,
+    input: string,
+  ): Promise<string | { pending: true; runId: string; plan: string }> {
+    this.runs.push({ agentId: agent.id, ownerId: agent.ownerId, input });
+    await this.maybeHold();
+    if (this.parkForApproval) {
+      return {
+        pending: true,
+        runId: '22222222-2222-4222-8222-222222222222',
+        plan: '1. Do it',
+      };
+    }
+    return 'ok';
+  }
+  async invoke(agent: AgentRecord): Promise<void> {
     this.invocations.push({ agentId: agent.id, ownerId: agent.ownerId });
-    return Promise.resolve();
+    await this.maybeHold();
   }
   approve(agent: AgentRecord, _runId: string, decidedBy: string) {
     this.decisions.push({ kind: 'approve', agentId: agent.id, decidedBy });
@@ -218,13 +251,19 @@ export type EvalApp = {
   /** Moves the clock the auth service sees (sessions and lockouts), without waiting. */
   advance(ms: number): void;
   runtime: RuntimeStub;
+  /** The run history, when the app was built with the real runtime (`realRuntime`). */
+  runs: InMemoryAgentRuns;
   agents: InMemoryAgentsRepository;
   vectors: FakeVectorStore;
   cache: ReturnType<typeof makeCache>;
   rag: RagService;
   accounts: InMemoryAccountsStore;
+  /** The security events written during the test (spec 017 adds run limits to them). */
+  securityEvents: { type: string; fields: unknown }[];
   controllers: Type[];
   routes: RouteEntry[];
+  /** A provider of the booted app (e.g. the real runtime). */
+  get<T>(token: Type<T>): T;
   close(): Promise<void>;
 };
 
@@ -232,13 +271,25 @@ export type EvalApp = {
  * Boots the real controllers of the application behind the real global guard,
  * with every store replaced by an in-memory one.
  */
-export async function createEvalApp(): Promise<EvalApp> {
+export async function createEvalApp(
+  options: {
+    /** Environment the run limits are read from (spec 017); empty means the defaults. */
+    env?: NodeJS.ProcessEnv;
+    /**
+     * Use the real `AgentRuntimeService` (the model must be mocked by the eval
+     * with `vi.mock('@mastra/core/agent')`) instead of the stub, so limits that
+     * live in the runtime (tokens, time) can be exercised through HTTP.
+     */
+    realRuntime?: boolean;
+  } = {},
+): Promise<EvalApp> {
   let now = Date.parse('2026-01-01T00:00:00.000Z');
   const clock = () => now;
   const controllers = discoverControllers();
   const accounts = new InMemoryAccountsStore(clock);
   const agents = new InMemoryAgentsRepository();
   const runtime = new RuntimeStub();
+  const runs = new InMemoryAgentRuns();
   const vectors = new FakeVectorStore();
   const cache = makeCache();
   const ragService = new RagService(
@@ -256,6 +307,8 @@ export async function createEvalApp(): Promise<EvalApp> {
     }
   };
 
+  const securityEvents: { type: string; fields: unknown }[] = [];
+
   const moduleRef = await Test.createTestingModule({
     controllers,
     providers: [
@@ -263,7 +316,18 @@ export async function createEvalApp(): Promise<EvalApp> {
       { provide: AUTH_CONFIG, useValue: readAuthConfig({ WEB_ORIGIN }) },
       { provide: AUTH_CLOCK, useValue: clock },
       { provide: ACCOUNTS_STORE, useValue: accounts },
-      SecurityLog,
+      {
+        provide: SecurityLog,
+        useValue: {
+          event: (type: string, fields: unknown) =>
+            securityEvents.push({ type, fields }),
+        },
+      },
+      {
+        provide: RUN_ADMISSION_OPTIONS,
+        useValue: { env: options.env ?? {}, now: clock },
+      },
+      RunAdmission,
       AuthService,
       AccountDirectory,
       { provide: APP_GUARD, useClass: AuthGuard },
@@ -271,9 +335,31 @@ export async function createEvalApp(): Promise<EvalApp> {
       { provide: AgentsRepository, useValue: agents },
       {
         provide: AgentRunsRepository,
-        useValue: { findByAgent: () => Promise.resolve([]) },
+        useValue: options.realRuntime
+          ? runs
+          : { findByAgent: () => Promise.resolve([]) },
       },
-      { provide: AgentRuntimeService, useValue: runtime },
+      options.realRuntime
+        ? {
+            provide: AgentRuntimeService,
+            useFactory: (
+              admission: RunAdmission,
+              securityLog: SecurityLog,
+              directory: AccountDirectory,
+            ) =>
+              new AgentRuntimeService(
+                runs as never,
+                agents as never,
+                new AgentMemoryService(new FakeMemoryStore() as never),
+                undefined,
+                undefined,
+                directory,
+                admission,
+                securityLog,
+              ),
+            inject: [RunAdmission, SecurityLog, AccountDirectory],
+          }
+        : { provide: AgentRuntimeService, useValue: runtime },
       {
         provide: AgentTriggerService,
         useValue: {
@@ -302,13 +388,16 @@ export async function createEvalApp(): Promise<EvalApp> {
       now += ms;
     },
     runtime,
+    runs,
     agents,
     vectors,
     cache,
     rag: ragService,
     accounts,
+    securityEvents,
     controllers,
     routes: listRoutes(controllers),
+    get: (token) => moduleRef.get(token, { strict: false }),
     close: () => app.close(),
   };
 }

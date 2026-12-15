@@ -54,7 +54,13 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
     description:
       'Runs an allowlisted program on the API server (no shell) and returns its exit code, stdout and stderr. Use only for programs the operator allowed; anything else is refused. Risky: it executes on the host.',
     inputSchema: runCommandInputSchema,
-    execute: ((input: never) => runCommand(input)) as ToolDefinition['execute'],
+    execute: ((input: never, context?: ToolContext) =>
+      runCommand(
+        input,
+        undefined,
+        undefined,
+        context?.signal,
+      )) as ToolDefinition['execute'],
   },
   {
     id: 'web_search',
@@ -70,7 +76,12 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
     description:
       'Delegates a question or task to an OpenAI model (single call, no file or shell access) and returns its answer. Slower and costlier than answering directly.',
     inputSchema: openaiInputSchema,
-    execute: ((input: never) => runOpenai(input)) as ToolDefinition['execute'],
+    execute: ((input: never, context?: ToolContext) =>
+      runOpenai(input, undefined, undefined, undefined, {
+        tokens: context?.tokens,
+        signal: context?.signal,
+        maxOutputTokens: context?.maxOutputTokens,
+      })) as ToolDefinition['execute'],
   },
   {
     id: 'os.shell',

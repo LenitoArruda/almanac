@@ -1,3 +1,6 @@
+import { LimitReachedError } from './run-limits.config.js';
+import type { DeadlineGuard } from './run-deadline.js';
+
 export type RunState =
   | 'planning'
   | 'awaiting_approval'
@@ -28,6 +31,8 @@ export type RunTransition = {
   action?: { tool: string; args: unknown };
   observation?: string;
   cache?: CacheLayerName;
+  /** The model reply of this step was cut by the output token limit (spec 017, CA2). */
+  truncated?: boolean;
 };
 
 const ACTIVE_STATES: ActiveState[] = [
@@ -70,7 +75,7 @@ export type LoopDecision = (
   | { kind: 'tool'; tool: string; args: unknown }
   | { kind: 'final'; answer: string }
   | { kind: 'invalid'; reason: string }
-) & { cache?: CacheLayerName };
+) & { cache?: CacheLayerName; truncated?: boolean };
 
 export type LoopObservation = {
   iteration: number;
@@ -110,6 +115,13 @@ export type LoopDeps = {
   clip: (value: unknown) => string;
   /** Masks and bounds tool arguments before they are stored in the timeline. */
   sanitizeArgs?: (args: unknown) => unknown;
+  /**
+   * Hard time limit (spec 017, CA6): every `decide` and `act` is raced against
+   * it, so a call that hangs cannot outlive the limit.
+   */
+  deadline?: DeadlineGuard;
+  /** Throws `LimitReachedError` when the run's token budget is spent (spec 017, CA3). */
+  ensureTokens?: () => void;
 };
 
 export type LoopOutcome =
@@ -137,7 +149,10 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
   const move = async (
     to: RunState,
     reason: string,
-    extra: Pick<RunTransition, 'action' | 'observation' | 'cache'> = {},
+    extra: Pick<
+      RunTransition,
+      'action' | 'observation' | 'cache' | 'truncated'
+    > = {},
   ): Promise<void> => {
     if (!isTransitionAllowed(state, to)) {
       throw new Error(`Invalid transition ${String(state)} -> ${to}`);
@@ -163,37 +178,58 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
 
   const timeExceeded = () => deps.now() - startedAt > deps.maxDurationMs;
 
-  /** Returns an outcome when the time limit was hit before the next stage. */
-  const checkTime = async (): Promise<LoopOutcome | null> => {
-    if (!timeExceeded()) return null;
-    await move('exhausted', 'time limit reached');
-    return {
-      state: 'exhausted',
-      reason: 'time limit reached',
-      snapshot: snapshot(),
-    };
+  const exhausted = async (reason: string): Promise<LoopOutcome> => {
+    await move('exhausted', reason);
+    return { state: 'exhausted', reason, snapshot: snapshot() };
   };
+
+  /**
+   * Returns an outcome when the time limit or the token budget was hit before
+   * the next stage (spec 017): no new model call or tool starts after it.
+   */
+  const checkLimits = async (): Promise<LoopOutcome | null> => {
+    try {
+      deps.deadline?.ensureAlive();
+      deps.ensureTokens?.();
+    } catch (error) {
+      if (error instanceof LimitReachedError) return exhausted(error.reason);
+      throw error;
+    }
+    return timeExceeded() ? exhausted('time limit reached') : null;
+  };
+
+  /** Races a call against the hard time limit, when there is one. */
+  function guarded<T>(call: Promise<T>): Promise<T> {
+    return deps.deadline ? deps.deadline.race(call) : call;
+  }
 
   try {
     iteration = 1;
     await move('perceiving', deps.startReason ?? 'run started');
 
     for (;;) {
-      let outcome = await checkTime();
+      let outcome = await checkLimits();
       if (outcome) return outcome;
 
       await move('reasoning', 'context assembled');
-      const decision = await deps.decide({
-        objective: deps.objective,
-        history: [...history],
-        iteration,
-      });
+      const decision = await guarded(
+        deps.decide({
+          objective: deps.objective,
+          history: [...history],
+          iteration,
+        }),
+      );
 
       if (decision.kind === 'final') {
         await move(
           'achieved',
-          'objective achieved',
-          decision.cache ? { cache: decision.cache } : {},
+          decision.truncated
+            ? 'objective achieved (output truncated by the token limit)'
+            : 'objective achieved',
+          {
+            ...(decision.cache ? { cache: decision.cache } : {}),
+            ...(decision.truncated ? { truncated: true } : {}),
+          },
         );
         return {
           state: 'achieved',
@@ -208,9 +244,10 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
         await move('iterating', 'invalid model decision', {
           observation: deps.clip(result),
           ...(decision.cache ? { cache: decision.cache } : {}),
+          ...(decision.truncated ? { truncated: true } : {}),
         });
       } else {
-        outcome = await checkTime();
+        outcome = await checkLimits();
         if (outcome) return outcome;
 
         await move('acting', 'model chose a tool', {
@@ -220,9 +257,13 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
         let result: string;
         let actCache: CacheLayerName | undefined;
         try {
-          result = deps.clip(await deps.act(decision.tool, decision.args));
+          result = deps.clip(
+            await guarded(deps.act(decision.tool, decision.args)),
+          );
           actCache = deps.takeActCache?.();
         } catch (error) {
+          // A limit is not a tool failure: it ends the run (handled below).
+          if (error instanceof LimitReachedError) throw error;
           const message =
             error instanceof Error ? error.message : String(error);
           result = deps.clip(`Tool error: ${message}`);
@@ -254,6 +295,11 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
       await move('perceiving', 'objective not achieved yet');
     }
   } catch (error) {
+    if (error instanceof LimitReachedError && isActiveState(state)) {
+      // Time or token budget hit during a call: the run is exhausted, never failed.
+      await move('exhausted', error.reason).catch(() => undefined);
+      return { state: 'exhausted', reason: error.reason, snapshot: snapshot() };
+    }
     if (isActiveState(state)) {
       await move('failed', 'unrecoverable error').catch(() => undefined);
     }

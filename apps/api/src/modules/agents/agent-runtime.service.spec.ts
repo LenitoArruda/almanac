@@ -18,6 +18,12 @@ const {
   sanitizeStoredArgs,
 } = await import('./agent-runtime.service.js');
 
+/** Every model call is capped and abortable (spec 017). */
+const modelOptions = {
+  modelSettings: { temperature: 0.4, maxOutputTokens: 2048 },
+  abortSignal: expect.any(AbortSignal),
+};
+
 const OWNER = '99999999-9999-4999-8999-999999999999';
 
 const agent: AgentRecord = {
@@ -82,7 +88,7 @@ describe('AgentRuntimeService run history', () => {
 
     expect(generate).toHaveBeenCalledWith(
       expect.stringContaining('OBJECTIVE:\ngive sql'),
-      { modelSettings: { temperature: 0.4 } },
+      modelOptions,
     );
     expect(repository.start).toHaveBeenCalledWith({
       agentId: agent.id,
@@ -410,9 +416,7 @@ describe('Execution mode (spec 010)', () => {
     ).resolves.toBe('plain answer, not JSON');
 
     expect(generate).toHaveBeenCalledTimes(1);
-    expect(generate).toHaveBeenCalledWith('hello', {
-      modelSettings: { temperature: 0.4 },
-    });
+    expect(generate).toHaveBeenCalledWith('hello', modelOptions);
     expect(repository.finish).toHaveBeenCalledWith(
       'run-1',
       expect.objectContaining({ status: 'succeeded', iterations: 1 }),
@@ -471,7 +475,7 @@ describe('Conversation history (spec 011)', () => {
         { role: 'assistant', content: 'Paris.' },
         { role: 'user', content: 'E a população?' },
       ],
-      { modelSettings: { temperature: 0.4 } },
+      modelOptions,
     );
   });
 

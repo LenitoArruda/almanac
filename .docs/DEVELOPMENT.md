@@ -58,6 +58,7 @@ bun run --filter=api db:migrate   # aplica todas as migrations em ordem (idempot
 - Ao adicionar endpoints, definir contrato (request/response/erros) na spec e na documentação.
 - **Endpoints são privados por padrão** (guard global, spec 016). Use `@CurrentAccount()` para saber a conta e passe o id da conta ao serviço; um recurso de outra conta deve responder `404` (nunca `403`). Só `@Public()` abre uma rota, e isso exige atualizar a lista de rotas públicas aprovadas em `apps/api/evals/route-matrix.eval.ts`.
 - Nunca registre senha, token de sessão, token de webhook, e-mail ou conteúdo de runs em logs; eventos de segurança usam `SecurityLog` (campos fechados).
+- **Toda chamada ao modelo feita em nome de um run** (resposta, decisão do loop, plano, tools como `openai` e as que specs futuras introduzirem) deve passar pelos limites da spec 017: use `generate()` do `AgentRuntimeService` (ou o `TokenMeter` do `ToolContext` em tools), receba o `abortSignal` do run e respeite o orçamento de tokens. Tools que iniciam trabalho demorado (processo, rede) devem parar quando `ToolContext.signal` abortar. Os limites vêm de `readRunLimits` (`modules/agents/run-limits.config.ts`); não crie outro ponto de leitura nem um modo de desligá-los.
 - Antes de adicionar uma biblioteca, verifique se existe um pacote first-party
   do Nest para o caso (config, swagger, health, filas, etc.). Consulte
   [`apps/api/AGENTS.md`](../apps/api/AGENTS.md).
@@ -104,7 +105,7 @@ apps/api/src/modules/<domain>/
 - API: Vitest + Supertest (não Jest). Mocks usam `vi.fn()`.
 - Testes unitários ficam ao lado do código (`*.spec.ts`); e2e em
   `apps/api/test/` (`*.e2e-spec.ts`).
-- Evals da API (`apps/api/evals/*.eval.ts`, `bun run evals`): rodam os controllers e o guard reais com stores em memória (sem banco, rede, modelo ou espera de tempo real) e verificam segurança e isolamento por categoria (`route-matrix`, `auth`, `isolation`). Falhou qualquer eval, o comando sai com código diferente de zero.
+- Evals da API (`apps/api/evals/*.eval.ts`, `bun run evals`): rodam os controllers e o guard reais com stores em memória (sem banco, rede, modelo ou espera de tempo real) e verificam segurança, isolamento e limites de custo e tempo por categoria (`route-matrix`, `auth`, `isolation`, `limits`; o modelo é simulado e o relógio é controlado: nada espera tempo real). Falhou qualquer eval, o comando sai com código diferente de zero.
 - Toda mudança de comportamento deve ter teste cobrindo caso de sucesso e falha relevante.
 - Não use testes frágeis acoplados a detalhes de implementação sem necessidade.
 
@@ -142,6 +143,7 @@ bunx turbo run test --filter=api
 | `NODE_ENV`                                                                         | Ambiente de execução                                         | `development` no exemplo                                                                                          |
 | `WEB_ORIGIN`                                                                       | Origem do web para CORS e checagem de `Origin`               | Obrigatória para o web funcionar; sem ela o CORS fica off e escritas de navegador são recusadas                   |
 | `AUTH_*`, `COOKIE_SAMESITE`                                                        | Sessão, bloqueio de login e limite de cadastro (spec 016)    | Opcionais; ver `.env.example` (defaults: sessão 8 h, 5 falhas/15 min, 10 cadastros/h)                             |
+| `RUN_*`, `WEBHOOK_MAX_PER_MINUTE`, `AGENT_LOOP_MAX_DURATION_MS`                    | Limites de custo e tempo dos runs (spec 017)                 | Opcionais e não desligáveis: inválido, zero ou negativo vale o padrão; ver `.env.example` e ARCHITECTURE.md §5    |
 | `VITE_API_URL`                                                                     | URL da API (workspace `web`)                                 | Obrigatória no web; definida em `apps/web/.env`                                                                   |
 | `DATABASE_URL`                                                                     | Conexão PostgreSQL                                           | Obrigatória no boot da API                                                                                        |
 | `MASTRA_MODEL`                                                                     | Modelo do runtime Mastra                                     | Default: `openai/gpt-4o-mini`                                                                                     |

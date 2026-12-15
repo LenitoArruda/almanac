@@ -1,6 +1,6 @@
 # 017 - Limites de custo e de tempo dos runs (tamanho, tokens, frequência e timeout rígido)
 
-- **Status:** ready
+- **Status:** implementing
 - **Data:** 2026-12-15
 - **Atualizado em:** 2026-12-15
 - **Aprovação:** aprovada pelo usuário no chat em 2026-12-15, com as propostas das decisões abertas valendo até o usuário decidir diferente. Origem: Pedido direto do usuário no chat ("constraints importantes sobre tokens, tamanho de input para evitar cobranças indevidas" e "verificar limite máximo de execução (nosso timeout atual)"). Fatia 2 de 4 do épico de segurança (mapa em [.plans/016-agent-security-breakdown.md](../.plans/016-agent-security-breakdown.md)). Decisão do usuário no chat que vale aqui: o webhook é exceção de autenticação protegida por token secreto, e por isso precisa dos próprios limites de payload e frequência.

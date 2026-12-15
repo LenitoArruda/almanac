@@ -191,6 +191,28 @@ describe("agent detail", () => {
       expect(await screen.findByText(/no longer active/)).toBeInTheDocument();
     });
 
+    it("explains 413 and 429 from the run limits in plain words", async () => {
+      serve();
+      let status = 413;
+      server.use(
+        http.post(`${API}/webhooks/agents/${TOKEN}`, () =>
+          HttpResponse.json({ message: "internal detail" }, { status }),
+        ),
+      );
+      const { user } = renderApp(`/agents/${agent.id}`);
+      await screen.findByLabelText("Test payload (JSON)");
+      await user.click(screen.getByRole("button", { name: "Test webhook" }));
+      expect(
+        await screen.findByText(/The payload is too large/),
+      ).toBeInTheDocument();
+      status = 429;
+      await user.click(screen.getByRole("button", { name: "Test webhook" }));
+      expect(
+        await screen.findByText(/Too many runs right now/),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/internal detail/)).not.toBeInTheDocument();
+    });
+
     it("reports network failures without leaking the token, console output or storage", async () => {
       serve();
       server.use(

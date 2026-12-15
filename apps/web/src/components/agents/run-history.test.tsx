@@ -397,3 +397,93 @@ describe("run history", () => {
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 });
+
+describe("run history limits (spec 017)", () => {
+  it("shows the tokens of a run and flags an estimate", async () => {
+    const agent = serve([
+      makeRun({
+        id: "1",
+        inputTokens: 1200,
+        outputTokens: 34,
+        tokensEstimated: false,
+      }),
+      makeRun({
+        id: "2",
+        inputTokens: 90,
+        outputTokens: 10,
+        tokensEstimated: true,
+        createdAt: "2026-12-09T09:00:00.000Z",
+      }),
+    ]);
+    renderApp(`/agents/${agent.id}`);
+    const exact = await screen.findByText(
+      "1,234 tokens",
+      {},
+      { timeout: 5000 },
+    );
+    expect(exact).toHaveAttribute("title", "Input 1,200 · Output 34");
+    const estimate = screen.getByText("100 tokens (est.)");
+    expect(estimate.getAttribute("title")).toContain("Estimated");
+  });
+
+  it("lists runs from before the limits with no token fields at all", async () => {
+    const agent = serve([
+      makeRun({ id: "old" }),
+      makeRun({
+        id: "older",
+        input: "older run",
+        inputTokens: null,
+        outputTokens: null,
+        tokensEstimated: null,
+        outputTruncated: null,
+        createdAt: "2026-12-08T10:00:00.000Z",
+      }),
+    ]);
+    renderApp(`/agents/${agent.id}`);
+    expect(
+      await screen.findByText("list users", {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("older run")).toBeInTheDocument();
+    expect(screen.queryByText(/tokens/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Output truncated")).not.toBeInTheDocument();
+  });
+
+  it("explains a run that stopped by token budget or time limit", async () => {
+    const agent = serve([
+      makeRun({
+        id: "1",
+        status: "failed",
+        state: "exhausted",
+        output: null,
+        error: "token budget reached",
+      }),
+      makeRun({
+        id: "2",
+        status: "failed",
+        state: "exhausted",
+        output: null,
+        error: "time limit reached",
+        createdAt: "2026-12-09T09:00:00.000Z",
+      }),
+    ]);
+    renderApp(`/agents/${agent.id}`);
+    expect(
+      await screen.findByText(
+        /reached its token budget/,
+        {},
+        { timeout: 5000 },
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/reached its maximum execution time/),
+    ).toBeInTheDocument();
+  });
+
+  it("flags a run whose output was cut by the token limit", async () => {
+    const agent = serve([makeRun({ id: "1", outputTruncated: true })]);
+    renderApp(`/agents/${agent.id}`);
+    expect(
+      await screen.findByText("Output truncated", {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+  });
+});
