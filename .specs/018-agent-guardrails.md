@@ -1,6 +1,6 @@
 # 018 - Guardrails de entrada e de saída dos agentes
 
-- **Status:** ready
+- **Status:** implementing
 - **Data:** 2026-12-15
 - **Atualizado em:** 2026-12-15
 - **Aprovação:** aprovada pelo usuário no chat em 2026-12-15, com as propostas das decisões abertas valendo até o usuário decidir diferente. Origem: Pedido direto do usuário no chat ("guardrails de entrada: input do run + instruções do agente; guardrails de saída: baseado em possíveis guardrails do agente via instruções e também da saída em si"). Fatia 3 de 4 do épico de segurança (mapa em [.plans/016-agent-security-breakdown.md](../.plans/016-agent-security-breakdown.md)). Decisão do usuário no chat que vale aqui: **violação na saída bloqueia e falha o run** (a resposta não é entregue).
