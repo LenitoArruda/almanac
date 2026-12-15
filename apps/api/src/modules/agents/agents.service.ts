@@ -5,6 +5,7 @@ import {
   HttpException,
   Injectable,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { validateCronExpression } from 'cron';
@@ -35,6 +36,12 @@ import {
   type RunLease,
 } from './run-admission.js';
 import { validateRunInputSize } from './run-limits.config.js';
+import {
+  RunBlockedError,
+  blockedMessage,
+  checkAgentInstructions,
+  instructionIssueMessage,
+} from './guardrails.js';
 import {
   AgentRuntimeService,
   isPendingApproval,
@@ -80,6 +87,24 @@ function assertToolsFitMode(mode: string, tools: string[]): void {
       ],
     });
   }
+}
+
+/** `400` for instructions the platform guardrails refuse (spec 018, CA4); nothing is saved. */
+function assertInstructionsAllowed(instructions: string): void {
+  const issue = checkAgentInstructions(instructions);
+  if (!issue) return;
+  throw new BadRequestException({
+    message: 'Invalid agent payload',
+    errors: [{ path: 'instructions', message: instructionIssueMessage(issue) }],
+  });
+}
+
+/** `422` for a run a guardrail blocked: generic text, never the rule or the content. */
+function blockedResponse(error: RunBlockedError): UnprocessableEntityException {
+  return new UnprocessableEntityException({
+    message: blockedMessage(error),
+    stage: error.stage,
+  });
 }
 
 function isUniqueViolation(error: unknown): boolean {
@@ -171,6 +196,7 @@ export class AgentsService {
     }
 
     const data: CreateAgentInput = parsed.data;
+    assertInstructionsAllowed(data.instructions);
     const name = normalizeName(data.name);
     const { trigger, webhookToken } = buildTrigger(data.trigger, null);
     const id = randomUUID();
@@ -235,6 +261,10 @@ export class AgentsService {
 
     const existing = await this.getRecordOrThrow(accountId, id);
     const data: UpdateAgentInput = parsed.data;
+    // Only when the request changes them, so an agent saved before this rule can still be edited otherwise.
+    if (data.instructions !== undefined) {
+      assertInstructionsAllowed(data.instructions);
+    }
 
     const nextName =
       data.name !== undefined ? normalizeName(data.name) : existing.name;
@@ -342,7 +372,8 @@ export class AgentsService {
         };
       }
       return { output: result };
-    } catch {
+    } catch (error) {
+      if (error instanceof RunBlockedError) throw blockedResponse(error);
       // Details are logged by the runtime; never leak provider errors.
       throw new BadGatewayException('The agent run failed');
     } finally {
@@ -394,6 +425,7 @@ export class AgentsService {
       };
     } catch (error) {
       if (error instanceof HttpException) throw error;
+      if (error instanceof RunBlockedError) throw blockedResponse(error);
       // Details are logged by the runtime; never leak provider errors.
       throw new BadGatewayException('The agent run failed');
     } finally {

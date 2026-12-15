@@ -49,6 +49,8 @@ export class InMemoryAgentRuns {
       outputTokens: null,
       tokensEstimated: null,
       outputTruncated: null,
+      blockedStage: null,
+      blockedCategory: null,
       conversation: run.conversation ?? [],
       originDepth: run.originDepth ?? null,
     });
@@ -73,6 +75,10 @@ export class InMemoryAgentRuns {
     run.error = finish.error ?? null;
     run.durationMs = finish.durationMs;
     this.applyUsage(run, finish.usage);
+    if (finish.block) {
+      run.blockedStage = finish.block.stage;
+      run.blockedCategory = finish.block.category;
+    }
     return Promise.resolve();
   }
 

@@ -1,5 +1,6 @@
 import { LimitReachedError } from './run-limits.config.js';
 import type { DeadlineGuard } from './run-deadline.js';
+import type { GuardrailCategory } from './guardrails.js';
 
 export type RunState =
   | 'planning'
@@ -12,11 +13,17 @@ export type RunState =
   | 'iterating'
   | 'achieved'
   | 'exhausted'
-  | 'failed';
+  | 'failed'
+  | 'blocked';
 
 export type ActiveState = Exclude<
   RunState,
-  'awaiting_approval' | 'rejected' | 'achieved' | 'exhausted' | 'failed'
+  | 'awaiting_approval'
+  | 'rejected'
+  | 'achieved'
+  | 'exhausted'
+  | 'failed'
+  | 'blocked'
 >;
 
 /** Which cache layer served a step (spec 014); absent when the origin was called. */
@@ -44,12 +51,16 @@ const ACTIVE_STATES: ActiveState[] = [
   'iterating',
 ];
 
-/** Allowed transitions. `failed` and time-based `exhausted` are allowed from any active state. */
+/**
+ * Allowed transitions. `failed`, time-based `exhausted` and a guardrail's
+ * `blocked` (spec 018) are allowed from any active state.
+ */
 const ALLOWED: Record<string, RunState[]> = {
-  start: ['perceiving', 'planning'],
+  // A run whose input a guardrail refused never starts: it is blocked at once.
+  start: ['perceiving', 'planning', 'blocked'],
   // Approval gate (spec 015): the plan is written, then a human decides.
   planning: ['awaiting_approval'],
-  awaiting_approval: ['perceiving', 'rejected', 'failed'],
+  awaiting_approval: ['perceiving', 'rejected', 'failed', 'blocked'],
   perceiving: ['reasoning'],
   reasoning: ['acting', 'achieved', 'iterating'],
   acting: ['observing'],
@@ -65,7 +76,10 @@ export function isTransitionAllowed(
   from: RunState | null,
   to: RunState,
 ): boolean {
-  if (isActiveState(from) && (to === 'failed' || to === 'exhausted')) {
+  if (
+    isActiveState(from) &&
+    (to === 'failed' || to === 'exhausted' || to === 'blocked')
+  ) {
     return true;
   }
   return (ALLOWED[from ?? 'start'] ?? []).includes(to);
@@ -122,11 +136,26 @@ export type LoopDeps = {
   deadline?: DeadlineGuard;
   /** Throws `LimitReachedError` when the run's token budget is spent (spec 017, CA3). */
   ensureTokens?: () => void;
+  /**
+   * Output guardrails (spec 018, CA7): called with the final answer before the
+   * run is `achieved`. A result blocks the run (the answer is not delivered);
+   * a throw fails it. It bounds itself by the run's limits, so the loop does
+   * not race it.
+   */
+  verifyFinal?: (
+    answer: string,
+  ) => Promise<{ category: GuardrailCategory } | null>;
 };
 
 export type LoopOutcome =
   | { state: 'achieved'; output: string; snapshot: LoopSnapshot }
   | { state: 'exhausted'; reason: string; snapshot: LoopSnapshot }
+  | {
+      state: 'blocked';
+      stage: 'output';
+      category: GuardrailCategory;
+      snapshot: LoopSnapshot;
+    }
   | { state: 'failed'; error: unknown; snapshot: LoopSnapshot };
 
 /**
@@ -221,6 +250,19 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
       );
 
       if (decision.kind === 'final') {
+        const blocked = await deps.verifyFinal?.(decision.answer);
+        if (blocked) {
+          await move(
+            'blocked',
+            `output blocked by a guardrail (${blocked.category})`,
+          );
+          return {
+            state: 'blocked',
+            stage: 'output',
+            category: blocked.category,
+            snapshot: snapshot(),
+          };
+        }
         await move(
           'achieved',
           decision.truncated

@@ -14,6 +14,7 @@ import { AgentsService } from './agents.service.js';
 import { AgentRuntimeService } from './agent-runtime.service.js';
 import { AgentTriggerService } from './agent-trigger.service.js';
 import { RunAdmission } from './run-admission.js';
+import { OutputRuleVerifier } from './output-rule-verifier.js';
 
 @Module({
   imports: [ScheduleModule.forRoot(), RagModule],
@@ -30,6 +31,7 @@ import { RunAdmission } from './run-admission.js';
     AgentMemoryRepository,
     AgentMemoryService,
     RunAdmission,
+    OutputRuleVerifier,
     AgentsService,
     AgentRuntimeService,
     AgentTriggerService,

@@ -4,10 +4,16 @@ import type { Pool } from 'pg';
 import { PG_POOL } from '../database/database.constants.js';
 import type { RunState, RunTransition } from './agent-loop.js';
 import type { ConversationTurn } from './agent.types.js';
+import type { GuardrailCategory, GuardrailStage } from './guardrails.js';
 
 export type AgentRunSource = 'manual' | 'webhook' | 'cron' | 'agent';
 export type AgentRunStatus =
-  'running' | 'succeeded' | 'failed' | 'awaiting_approval' | 'rejected';
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+  | 'awaiting_approval'
+  | 'rejected'
+  | 'blocked';
 export type ApprovalDecision = 'approved' | 'rejected';
 
 /** Tokens a run consumed and whether a generation was cut by the output limit (spec 017). */
@@ -45,6 +51,9 @@ export type AgentRunResponse = {
   outputTokens: number | null;
   tokensEstimated: boolean | null;
   outputTruncated: boolean | null;
+  /** Set only for runs a guardrail blocked (spec 018): where, and why. Never the content. */
+  blockedStage: GuardrailStage | null;
+  blockedCategory: GuardrailCategory | null;
 };
 
 type RunRow = {
@@ -72,6 +81,8 @@ type RunRow = {
   output_tokens: number | null;
   tokens_estimated: boolean | null;
   output_truncated: boolean | null;
+  blocked_stage: GuardrailStage | null;
+  blocked_category: GuardrailCategory | null;
 };
 
 /** A run waiting for (or being resumed after) a human decision (spec 015). */
@@ -111,11 +122,13 @@ export type AgentRunProgress = {
 };
 
 export type AgentRunFinish = AgentRunProgress & {
-  status: 'succeeded' | 'failed';
+  status: 'succeeded' | 'failed' | 'blocked';
   output?: string | null;
   error?: string | null;
   durationMs: number;
   usage?: RunUsage;
+  /** Required with status `blocked` (spec 018). */
+  block?: { stage: GuardrailStage; category: GuardrailCategory };
 };
 
 /** SQL parameters for the usage columns; all null (keep the stored value) without usage. */
@@ -185,7 +198,9 @@ export class AgentRunsRepository {
             input_tokens = COALESCE($9, input_tokens),
             output_tokens = COALESCE($10, output_tokens),
             tokens_estimated = COALESCE($11, tokens_estimated),
-            output_truncated = COALESCE($12, output_truncated)
+            output_truncated = COALESCE($12, output_truncated),
+            blocked_stage = COALESCE($13, blocked_stage),
+            blocked_category = COALESCE($14, blocked_category)
         WHERE id = $1
       `,
       [
@@ -198,6 +213,8 @@ export class AgentRunsRepository {
         run.error ?? null,
         run.durationMs,
         ...usageParams(run.usage),
+        run.block?.stage ?? null,
+        run.block?.category ?? null,
       ],
     );
   }
@@ -320,7 +337,8 @@ export class AgentRunsRepository {
                r.created_at, r.objective, r.state, r.iterations, r.transitions,
                r.origin_agent_id, o.name AS origin_agent_name, r.conversation_id,
                r.plan, r.approval_decision, r.decided_at, r.rejection_reason,
-               r.input_tokens, r.output_tokens, r.tokens_estimated, r.output_truncated
+               r.input_tokens, r.output_tokens, r.tokens_estimated, r.output_truncated,
+               r.blocked_stage, r.blocked_category
         FROM agent_runs r
         LEFT JOIN agents o ON o.id = r.origin_agent_id
         WHERE r.agent_id = $1
@@ -355,6 +373,8 @@ export class AgentRunsRepository {
       outputTokens: row.output_tokens,
       tokensEstimated: row.tokens_estimated,
       outputTruncated: row.output_truncated,
+      blockedStage: row.blocked_stage,
+      blockedCategory: row.blocked_category,
     }));
   }
 }
