@@ -1,6 +1,6 @@
 # 019 - Suíte de evals dos agentes (funcionalidade e segurança automatizadas)
 
-- **Status:** ready
+- **Status:** implementing
 - **Data:** 2026-12-15
 - **Atualizado em:** 2026-12-15
 - **Aprovação:** aprovada pelo usuário no chat em 2026-12-15, com as propostas das decisões abertas valendo até o usuário decidir diferente. Origem: Pedido direto do usuário no chat ("garantir a qualidade através de testes, ou seja, precisamos adicionar evals ao fim de garantir funcionalidade e também a segurança de forma automatizada"). Fatia 4 de 4 do épico de segurança (mapa em [.plans/016-agent-security-breakdown.md](../.plans/016-agent-security-breakdown.md)).

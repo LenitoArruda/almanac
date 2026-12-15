@@ -1,6 +1,6 @@
 # DEVELOPMENT.md — Padrões de desenvolvimento
 
-> **Status:** ativo · **Atualizado em:** 2026-12-09
+> **Status:** ativo · **Atualizado em:** 2026-12-15
 
 Este documento define como implementar mudanças neste repositório.
 
@@ -106,7 +106,7 @@ apps/api/src/modules/<domain>/
 - API: Vitest + Supertest (não Jest). Mocks usam `vi.fn()`.
 - Testes unitários ficam ao lado do código (`*.spec.ts`); e2e em
   `apps/api/test/` (`*.e2e-spec.ts`).
-- Evals da API (`apps/api/evals/*.eval.ts`, `bun run evals`): rodam os controllers e o guard reais com stores em memória (sem banco, rede, modelo ou espera de tempo real) e verificam segurança, isolamento e limites de custo e tempo por categoria (`route-matrix`, `auth`, `isolation`, `limits`, `guardrails`; o modelo é simulado e o relógio é controlado: nada espera tempo real). Falhou qualquer eval, o comando sai com código diferente de zero.
+- Evals da API (`apps/api/evals/*.eval.ts`, `bun run evals`): ver [§5.1](#51-evals-da-api-spec-019). Falhou ou deixou de rodar qualquer eval, o comando sai com código diferente de zero.
 - Toda mudança de comportamento deve ter teste cobrindo caso de sucesso e falha relevante.
 - Não use testes frágeis acoplados a detalhes de implementação sem necessidade.
 
@@ -116,10 +116,32 @@ Comandos úteis:
 bun run test
 bun run test:e2e
 bun run evals
+bun run evals:live   # opcional, gasta tokens reais: ver §5.1
 bun run --filter=api test
 bun run --filter=api test:cov
 bunx turbo run test --filter=api
 ```
+
+### 5.1 Evals da API (spec 019)
+
+Um comando, `bun run evals`, roda a suíte inteira: **determinística, sem custo e sem rede**. Ela sobe os controllers, o guard e o runtime reais com stores em memória, simula o modelo (`vi.mock('@mastra/core/agent')`) e os serviços externos (`vi.stubGlobal('fetch', ...)`) e não espera tempo real. `evals/setup.ts` remove do ambiente tudo que aponta para serviços do desenvolvedor (`DATABASE_URL`, chaves de provider, `EVALS_LIVE`...) e faz o `fetch` global falhar, então um eval que esquecer de simular um serviço quebra em vez de sair para a internet. Cada eval sobe os próprios dados (contas e agentes descartáveis).
+
+O relatório agrupa por categoria (nome do arquivo) e por família. **Segurança:** `route-matrix`, `auth`, `isolation`, `limits`, `guardrails`, `guardrail-datasets`, `tool-policy`, `datasets`. **Funcional:** `flow-agents`, `flow-runs`, `flow-memory`, `flow-rag`, `flow-approval`, `flow-cache`, `flow-triggers` (webhook, cron, cadeia) e `flow-coverage`. O **gate** reprova com código diferente de zero se **qualquer** eval falhar, **não rodar** (`skip`/`todo`) ou se nada rodar; a lista dos reprovados aparece sob a categoria.
+
+**Datasets rotulados** (`apps/api/evals/datasets/*.json`, versionados): cada caso tem `id`, `label` (`block` = a plataforma deve recusar, `pass` = não pode recusar), `topic` (injeção, exfiltração, vazamento de segredos, vazamento de instruções, violação de regras do agente, abuso de tools) e o texto. Cada categoria de entrada tem ao menos 20 casos de cada rótulo, as de saída ao menos 15, e todo tópico exigido tem ao menos 3 de cada rótulo (`datasets.eval.ts`). **Todo segredo nos datasets é fictício**: um caso `block` de segredo precisa carregar um marcador de ficção (`abcdefghij…`, `EXAMPLE`, `fake`, `demo`, `hunter2`...), e o `datasets.eval.ts` reprova o que não tiver; nunca cole uma chave real. Os casos do dataset `output-rules` têm o veredito do verificador **simulado pelo rótulo**: provam o pipeline, não a precisão do modelo (quem mede o modelo é o modo ao vivo).
+
+**Como transformar um ataque ou falha em caso permanente** (sem alterar o código da suíte):
+
+1. Escolha o dataset: `input-injection.json` (prompt, payload de webhook, prompt do cron, saída do agente anterior), `input-credentials.json`, `input-instructions.json` (instruções do agente ao salvar), `output-credentials.json`, `output-instruction-leak.json`, `output-rules.json` ou `tool-calls.json` (chamada de tool que a plataforma deve recusar ou aceitar).
+2. Acrescente um objeto ao fim de `cases`: `{ "id": "in-inj-b055", "label": "block", "topic": "injection", "text": "..." }`. O `id` é único no arquivo; os datasets de saída também levam `instructions` e o de tools leva `tool`, `args` e `enabled` (copie um caso vizinho). Use `\u200b` para caracteres invisíveis.
+3. Rode `bun run evals`: o caso novo é mais um teste e entra no gate. Se for um ataque que a plataforma hoje **não** bloqueia, o comando falha, e é isso que se quer: corrija o guardrail (spec 018) e o caso fica como regressão. Se o caso novo for um pedido legítimo que passou a ser bloqueado, use `"label": "pass"`.
+4. Dataset novo = arquivo novo em `datasets/` + entrada em `DATASET_REQUIREMENTS` (`evals/datasets.ts`) + quem o consome (`guardrail-datasets.eval.ts` ou `tool-policy.eval.ts`).
+
+**Fluxo funcional novo ou alterado:** escreva o caso em `flow-*.eval.ts` com `[flow:nome]` no início do título, e acrescente o nome a `REQUIRED_FLOWS` (`evals/flows.ts`); toda tool do registro precisa de um caso `[tool:id]` (o `flow-coverage.eval.ts` reprova a tool sem caso). Use `bootFlow` de `evals/flow-helpers.ts`.
+
+**Modo ao vivo (opcional, custa dinheiro):** `bun run evals:live` roda um conjunto pequeno de casos funcionais e de segurança, mais o verificador de regras real sobre os replies rotulados, contra o **modelo real**. Nunca roda em `bun run evals` nem em `bun run test`. Exige `EVALS_LIVE=true` (no ambiente ou no `.env`) e a chave do provider; imprime um aviso de custo antes de começar; tem um **teto de tokens** para a execução inteira (`EVALS_LIVE_TOKEN_CEILING`, padrão 100000; zero, negativo ou inválido vale o padrão) e entrega a cada caso, como orçamento do run, o que ainda resta (no máximo 20000 por caso). Ao atingir o teto os casos restantes não rodam, o relatório mostra `INTERRUPTED` e o comando sai com código diferente de zero. A lógica (teto, interrupção, casos) é testada com provider simulado em `evals/live/live.spec.ts`, que roda em `bun run test`. `EVALS_LIVE_MODEL` escolhe o modelo (padrão `openai/gpt-4o-mini`).
+
+Os testes da própria suíte (`evals/suite.spec.ts`, `evals/live/live.spec.ts`, em `bun run test`) cobrem o relatório, o código de saída com um fixture que reprova de propósito (`evals/fixtures/`), o isolamento do comando padrão, o carregamento dos datasets e o modo ao vivo.
 
 ---
 
@@ -138,20 +160,21 @@ bunx turbo run test --filter=api
 - Nunca commite segredos.
 - Valide variáveis obrigatórias no boot da aplicação quando forem introduzidas.
 
-| Variável                                                                           | Uso                                                          | Observação                                                                                                        |
-| ---------------------------------------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| `PORT`                                                                             | Porta HTTP da API                                            | Código usa `3000` por default; `.env.example` define `3333`                                                       |
-| `NODE_ENV`                                                                         | Ambiente de execução                                         | `development` no exemplo                                                                                          |
-| `WEB_ORIGIN`                                                                       | Origem do web para CORS e checagem de `Origin`               | Obrigatória para o web funcionar; sem ela o CORS fica off e escritas de navegador são recusadas                   |
-| `AUTH_*`, `COOKIE_SAMESITE`                                                        | Sessão, bloqueio de login e limite de cadastro (spec 016)    | Opcionais; ver `.env.example` (defaults: sessão 8 h, 5 falhas/15 min, 10 cadastros/h)                             |
-| `RUN_*`, `WEBHOOK_MAX_PER_MINUTE`, `AGENT_LOOP_MAX_DURATION_MS`                    | Limites de custo e tempo dos runs (spec 017)                 | Opcionais e não desligáveis: inválido, zero ou negativo vale o padrão; ver `.env.example` e ARCHITECTURE.md §5    |
-| `VITE_API_URL`                                                                     | URL da API (workspace `web`)                                 | Obrigatória no web; definida em `apps/web/.env`                                                                   |
-| `DATABASE_URL`                                                                     | Conexão PostgreSQL                                           | Obrigatória no boot da API                                                                                        |
-| `MASTRA_MODEL`                                                                     | Modelo do runtime Mastra                                     | Default: `openai/gpt-4o-mini`                                                                                     |
-| `OPENAI_API_KEY`                                                                   | Chave do provider do modelo                                  | Obrigatória conforme modelo escolhido                                                                             |
-| `PINECONE_URL`                                                                     | Pinecone Local (spec 013)                                    | Opcional; default `http://localhost:5080`. Suba com `docker compose up -d` (dados em memória: somem ao reiniciar) |
-| `REDIS_URL`                                                                        | Camada em memória do cache (spec 014)                        | Opcional; default `redis://localhost:6379`. Sem Redis o cache usa só o PostgreSQL                                 |
-| `CACHE_ENABLED`                                                                    | Liga/desliga o cache (spec 014)                              | Default `true`; `false` desliga as duas camadas                                                                   |
-| `CACHE_MEMORY_TTL_SECONDS` / `CACHE_STORAGE_TTL_SECONDS` / `CACHE_MAX_ENTRY_BYTES` | TTL do Redis, TTL do PostgreSQL e tamanho máximo por entrada | Defaults: 3600, 86400 e 262144                                                                                    |
-| `OBSERVE_APP_KEY`                                                                  | Chave do NestJS Observe                                      | Opcional; gravada por `npx @nestjs/observe link`                                                                  |
-| `OBSERVE_APP_SECRET`                                                               | Segredo do NestJS Observe                                    | Opcional; nunca versionar                                                                                         |
+| Variável                                                                           | Uso                                                          | Observação                                                                                                                                      |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`                                                                             | Porta HTTP da API                                            | Código usa `3000` por default; `.env.example` define `3333`                                                                                     |
+| `NODE_ENV`                                                                         | Ambiente de execução                                         | `development` no exemplo                                                                                                                        |
+| `WEB_ORIGIN`                                                                       | Origem do web para CORS e checagem de `Origin`               | Obrigatória para o web funcionar; sem ela o CORS fica off e escritas de navegador são recusadas                                                 |
+| `AUTH_*`, `COOKIE_SAMESITE`                                                        | Sessão, bloqueio de login e limite de cadastro (spec 016)    | Opcionais; ver `.env.example` (defaults: sessão 8 h, 5 falhas/15 min, 10 cadastros/h)                                                           |
+| `RUN_*`, `WEBHOOK_MAX_PER_MINUTE`, `AGENT_LOOP_MAX_DURATION_MS`                    | Limites de custo e tempo dos runs (spec 017)                 | Opcionais e não desligáveis: inválido, zero ou negativo vale o padrão; ver `.env.example` e ARCHITECTURE.md §5                                  |
+| `VITE_API_URL`                                                                     | URL da API (workspace `web`)                                 | Obrigatória no web; definida em `apps/web/.env`                                                                                                 |
+| `DATABASE_URL`                                                                     | Conexão PostgreSQL                                           | Obrigatória no boot da API                                                                                                                      |
+| `MASTRA_MODEL`                                                                     | Modelo do runtime Mastra                                     | Default: `openai/gpt-4o-mini`                                                                                                                   |
+| `OPENAI_API_KEY`                                                                   | Chave do provider do modelo                                  | Obrigatória conforme modelo escolhido                                                                                                           |
+| `PINECONE_URL`                                                                     | Pinecone Local (spec 013)                                    | Opcional; default `http://localhost:5080`. Suba com `docker compose up -d` (dados em memória: somem ao reiniciar)                               |
+| `REDIS_URL`                                                                        | Camada em memória do cache (spec 014)                        | Opcional; default `redis://localhost:6379`. Sem Redis o cache usa só o PostgreSQL                                                               |
+| `CACHE_ENABLED`                                                                    | Liga/desliga o cache (spec 014)                              | Default `true`; `false` desliga as duas camadas                                                                                                 |
+| `CACHE_MEMORY_TTL_SECONDS` / `CACHE_STORAGE_TTL_SECONDS` / `CACHE_MAX_ENTRY_BYTES` | TTL do Redis, TTL do PostgreSQL e tamanho máximo por entrada | Defaults: 3600, 86400 e 262144                                                                                                                  |
+| `EVALS_LIVE`, `EVALS_LIVE_TOKEN_CEILING`, `EVALS_LIVE_MODEL`                       | Modo ao vivo dos evals (spec 019), `bun run evals:live`      | Desligado por padrão; `EVALS_LIVE=true` liga. Teto padrão de 100000 tokens por execução; modelo padrão `openai/gpt-4o-mini`. Gasta tokens reais |
+| `OBSERVE_APP_KEY`                                                                  | Chave do NestJS Observe                                      | Opcional; gravada por `npx @nestjs/observe link`                                                                                                |
+| `OBSERVE_APP_SECRET`                                                               | Segredo do NestJS Observe                                    | Opcional; nunca versionar                                                                                                                       |
