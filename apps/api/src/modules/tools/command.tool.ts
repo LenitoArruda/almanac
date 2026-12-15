@@ -70,7 +70,7 @@ export function readCommandToolConfig(
   };
 }
 
-function safeEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+export function safeEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   const result: Record<string, string> = {};
   for (const key of SAFE_ENV_KEYS) {
     const value = env[key];

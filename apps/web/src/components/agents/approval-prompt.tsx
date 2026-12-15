@@ -1,6 +1,7 @@
 import { Check, X } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { ElapsedTimer } from "@/components/ui/elapsed-timer";
 import { FieldError, Label, Textarea } from "@/components/ui/field";
 import { Markdown } from "@/components/ui/markdown";
 import { useApproveRun, useRejectRun } from "@/hooks/agents";
@@ -103,6 +104,7 @@ export function ApprovalPrompt({
           <Check aria-hidden="true" className="size-4" />
           {approve.isPending ? "Running…" : "Approve"}
         </Button>
+        {approve.isPending ? <ElapsedTimer /> : null}
         {rejecting ? (
           <>
             <Button

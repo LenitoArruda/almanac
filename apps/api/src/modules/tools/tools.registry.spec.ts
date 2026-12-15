@@ -15,6 +15,7 @@ describe('tools registry', () => {
       'run_command',
       'web_search',
       'openai',
+      'os.shell',
       'memory.save',
       'memory.forget',
       'memory.recall',

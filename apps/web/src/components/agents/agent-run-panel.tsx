@@ -2,6 +2,7 @@ import { Play, RotateCcw } from "lucide-react";
 import { useId, useState } from "react";
 import { Markdown } from "@/components/ui/markdown";
 import { Button } from "@/components/ui/button";
+import { ElapsedTimer } from "@/components/ui/elapsed-timer";
 import { FieldError, Hint, Label, Textarea } from "@/components/ui/field";
 import { useRunAgent } from "@/hooks/agents";
 import { ApiError } from "@/lib/api/client";
@@ -228,6 +229,7 @@ export function AgentRunPanel({ agent }: { agent: Agent }) {
               ? "Send reply"
               : "Run agent"}
         </Button>
+        {mutation.isPending ? <ElapsedTimer /> : null}
         <Hint id={`${fieldId}-hint`}>
           {!active
             ? "Only active agents can run."

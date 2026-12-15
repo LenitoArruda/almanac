@@ -11,6 +11,7 @@ import {
   memorySoftSaveInputSchema,
 } from './memory.tool.js';
 import { openaiInputSchema, runOpenai } from './openai.tool.js';
+import { osShell, osShellInputSchema } from './os-shell.tool.js';
 import {
   ragListSources,
   ragListSourcesInputSchema,
@@ -70,6 +71,14 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
       'Delegates a question or task to an OpenAI model (single call, no file or shell access) and returns its answer. Slower and costlier than answering directly.',
     inputSchema: openaiInputSchema,
     execute: ((input: never) => runOpenai(input)) as ToolDefinition['execute'],
+  },
+  {
+    id: 'os.shell',
+    name: 'os.shell',
+    description:
+      'Execute a shell command on the API host and return stdout, stderr, and exit code. Use it for local verification: ls, git status, tests, scripts. Prefer non-interactive commands.',
+    inputSchema: osShellInputSchema,
+    execute: ((input: never) => osShell(input)) as ToolDefinition['execute'],
   },
   {
     id: 'memory.save',

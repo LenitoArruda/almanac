@@ -34,6 +34,15 @@ function formatArgs(args: unknown): string {
   return typeof args === "string" ? args : JSON.stringify(args);
 }
 
+/** Milliseconds from the first transition to this one. */
+function offsetMs(transitions: RunTransition[], index: number): number {
+  const start = Date.parse(transitions[0]?.at ?? "");
+  const at = Date.parse(transitions[index]?.at ?? "");
+  return Number.isFinite(start) && Number.isFinite(at)
+    ? Math.max(0, at - start)
+    : 0;
+}
+
 function Timeline({ transitions }: { transitions: RunTransition[] }) {
   return (
     <details className="text-sm">
@@ -47,6 +56,12 @@ function Timeline({ transitions }: { transitions: RunTransition[] }) {
             <p className="flex flex-wrap items-center gap-x-2 text-xs">
               <span className="font-mono text-muted">
                 {t.iteration ? `#${t.iteration}` : "–"}
+              </span>
+              <span
+                className="font-mono text-muted tabular-nums"
+                title="Time since the run started"
+              >
+                +{formatDuration(offsetMs(transitions, index))}
               </span>
               <span>
                 {t.from ? `${STATE[t.from].label} → ` : "Start → "}
@@ -272,6 +287,12 @@ function ConversationItem({ runs }: { runs: AgentRun[] }) {
         </Badge>
         <span className="font-mono text-xs text-muted">
           {runs.length} messages
+        </span>
+        <span
+          className="font-mono text-xs text-muted"
+          title="Total time of all messages"
+        >
+          {formatDuration(runs.reduce((sum, run) => sum + run.durationMs, 0))}
         </span>
         <time
           dateTime={latest.createdAt}
