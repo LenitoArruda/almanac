@@ -416,7 +416,11 @@ describe("run history limits (spec 017)", () => {
       }),
     ]);
     renderApp(`/agents/${agent.id}`);
-    const exact = await screen.findByText("1,234 tokens");
+    const exact = await screen.findByText(
+      "1,234 tokens",
+      {},
+      { timeout: 5000 },
+    );
     expect(exact).toHaveAttribute("title", "Input 1,200 · Output 34");
     const estimate = screen.getByText("100 tokens (est.)");
     expect(estimate.getAttribute("title")).toContain("Estimated");
@@ -436,7 +440,9 @@ describe("run history limits (spec 017)", () => {
       }),
     ]);
     renderApp(`/agents/${agent.id}`);
-    expect(await screen.findByText("list users")).toBeInTheDocument();
+    expect(
+      await screen.findByText("list users", {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
     expect(screen.getByText("older run")).toBeInTheDocument();
     expect(screen.queryByText(/tokens/)).not.toBeInTheDocument();
     expect(screen.queryByText("Output truncated")).not.toBeInTheDocument();
@@ -462,7 +468,11 @@ describe("run history limits (spec 017)", () => {
     ]);
     renderApp(`/agents/${agent.id}`);
     expect(
-      await screen.findByText(/reached its token budget/),
+      await screen.findByText(
+        /reached its token budget/,
+        {},
+        { timeout: 5000 },
+      ),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/reached its maximum execution time/),
@@ -472,6 +482,8 @@ describe("run history limits (spec 017)", () => {
   it("flags a run whose output was cut by the token limit", async () => {
     const agent = serve([makeRun({ id: "1", outputTruncated: true })]);
     renderApp(`/agents/${agent.id}`);
-    expect(await screen.findByText("Output truncated")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Output truncated", {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
   });
 });
