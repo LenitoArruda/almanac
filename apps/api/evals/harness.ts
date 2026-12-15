@@ -258,7 +258,7 @@ export type EvalApp = {
   cache: ReturnType<typeof makeCache>;
   rag: RagService;
   accounts: InMemoryAccountsStore;
-  /** The security events written during the test (spec 017 adds run limits to them). */
+  /** The security events written during the test (spec 017 adds run limits, spec 018 guardrail blocks). */
   securityEvents: { type: string; fields: unknown }[];
   controllers: Type[];
   routes: RouteEntry[];
@@ -281,6 +281,8 @@ export async function createEvalApp(
      * live in the runtime (tokens, time) can be exercised through HTTP.
      */
     realRuntime?: boolean;
+    /** With `realRuntime`, give the runtime the in-memory response cache (spec 014). Off by default. */
+    cache?: boolean;
   } = {},
 ): Promise<EvalApp> {
   let now = Date.parse('2026-01-01T00:00:00.000Z');
@@ -352,7 +354,7 @@ export async function createEvalApp(
                 agents as never,
                 new AgentMemoryService(new FakeMemoryStore() as never),
                 undefined,
-                undefined,
+                options.cache ? cache.cache : undefined,
                 directory,
                 admission,
                 securityLog,

@@ -7,7 +7,8 @@ export type SecurityEventType =
   | 'access_denied'
   | 'origin_rejected'
   | 'cross_account_access'
-  | 'run_limit_exceeded';
+  | 'run_limit_exceeded'
+  | 'guardrail_blocked';
 
 /**
  * Fields are deliberately a closed set: never a password, token, webhook token,
@@ -15,6 +16,11 @@ export type SecurityEventType =
  */
 export type SecurityEventFields = {
   accountId?: string;
+  /** Guardrail blocks (spec 018): the agent and run, never their content. */
+  agentId?: string;
+  runId?: string;
+  stage?: string;
+  category?: string;
   method?: string;
   /** The route pattern (e.g. `/agents/:id`), never the real URL. */
   route?: string;

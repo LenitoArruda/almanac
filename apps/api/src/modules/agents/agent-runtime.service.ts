@@ -32,6 +32,17 @@ import {
 } from './agent-memory.service.js';
 import { maskSecrets } from './secrets.js';
 import {
+  OutputVerificationError,
+  RunBlockedError,
+  WITHHELD_INPUT,
+  checkAgentInstructions,
+  checkOutput,
+  checkRunInput,
+  type GuardrailCategory,
+  type GuardrailStage,
+} from './guardrails.js';
+import { OutputRuleVerifier } from './output-rule-verifier.js';
+import {
   runAgentLoop,
   type CacheLayerName,
   type LoopDecision,
@@ -376,6 +387,7 @@ export class AgentRuntimeService {
     private readonly accountDirectory?: AccountDirectory,
     private readonly runAdmission: RunAdmission = new RunAdmission(),
     private readonly securityLog?: SecurityLog,
+    private readonly ruleVerifier: OutputRuleVerifier = new OutputRuleVerifier(),
   ) {}
 
   private get chainMaxDepth(): number {
@@ -514,6 +526,22 @@ export class AgentRuntimeService {
     conversation: ConversationTurn[] = [],
     conversationId?: string,
   ): Promise<string | PendingApproval> {
+    // Input guardrails come first (spec 018, CA1): nothing below runs for a
+    // blocked input, so no model call, tool, cache access or stored content.
+    const refused =
+      checkRunInput(prompt, conversation) ??
+      (checkAgentInstructions(agent.instructions)
+        ? 'agent_instructions'
+        : null);
+    if (refused) {
+      throw await this.blockInput(
+        agent,
+        source,
+        refused,
+        origin,
+        conversationId,
+      );
+    }
     if (agent.requiresApproval) {
       return this.planForApproval(
         agent,
@@ -607,6 +635,28 @@ export class AgentRuntimeService {
       if (plan.length === 0) {
         throw new AgentRunFailedError('The model returned an empty plan');
       }
+      // The raw text is checked: clipping the plan would mask a credential first.
+      const blocked = await this.reviewOutput(agent, result.text, bounds);
+      if (blocked) {
+        move(
+          'planning',
+          'blocked',
+          `output blocked by a guardrail (${blocked.category})`,
+        );
+        await this.runsRepository
+          .finish(runId, {
+            state: 'blocked',
+            iterations: 0,
+            transitions,
+            status: 'blocked',
+            durationMs: Date.now() - startedAt,
+            usage: usageOf(bounds.meter, bounds.truncated),
+            block: { stage: 'output', category: blocked.category },
+          })
+          .catch((recordError: unknown) => this.warnRecord(agent, recordError));
+        this.reportBlocked(agent, runId, 'output', blocked.category);
+        throw new RunBlockedError('output', blocked.category);
+      }
       move(
         'planning',
         'awaiting_approval',
@@ -624,6 +674,8 @@ export class AgentRuntimeService {
       );
       return { pending: true, runId, plan };
     } catch (error) {
+      // Already recorded as blocked above; the plan never parks (spec 018, CA9).
+      if (error instanceof RunBlockedError) throw error;
       // Time or token budget reached while planning: exhausted, not failed (spec 017, CA6).
       const limit = error instanceof LimitReachedError ? error : null;
       if (limit) move('planning', 'exhausted', limit.reason);
@@ -661,6 +713,10 @@ export class AgentRuntimeService {
     const pending = await this.findPendingOrThrow(agent, runId);
     if (agent.status !== 'active') {
       throw new ConflictException('Only active agents can run');
+    }
+    // The instructions may have changed since the plan was written (spec 018, CA4).
+    if (checkAgentInstructions(agent.instructions)) {
+      throw await this.blockPending(agent, pending, 'agent_instructions');
     }
     if (!(await this.runsRepository.claimApproval(runId, decidedBy))) {
       throw new ConflictException('Run is not awaiting approval');
@@ -811,6 +867,7 @@ export class AgentRuntimeService {
       maxDurationMs: limits.maxDurationMs,
       deadline,
       ensureTokens: () => meter.ensureAvailable(),
+      verifyFinal: (answer) => this.reviewOutput(agent, answer, bounds),
       now: Date.now,
       clip: clipStoredValue,
       sanitizeArgs: sanitizeStoredArgs,
@@ -909,6 +966,9 @@ export class AgentRuntimeService {
       Date.now() - startedAt,
       usageOf(meter, bounds.truncated, resume?.usage),
     );
+    if (outcome.state === 'blocked' && runId) {
+      this.reportBlocked(agent, runId, outcome.stage, outcome.category);
+    }
     const output = this.settle(agent, source, outcome);
     // Chained after a successful run; never delays or affects this run (spec 005).
     if (agent.trigger?.agent?.enabled) {
@@ -992,6 +1052,10 @@ export class AgentRuntimeService {
       }
     } catch (error) {
       // The failed run is already in the target's history.
+      if (error instanceof RunBlockedError) {
+        this.logger.warn(`${label} blocked by a ${error.stage} guardrail`);
+        return;
+      }
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`${label} failed: ${message}`);
     }
@@ -1008,6 +1072,12 @@ export class AgentRuntimeService {
         `${label} achieved the objective in ${outcome.snapshot.iterations} iteration(s)`,
       );
       return outcome.output;
+    }
+    if (outcome.state === 'blocked') {
+      this.logger.warn(
+        `${label} blocked by an output guardrail (${outcome.category})`,
+      );
+      throw new RunBlockedError(outcome.stage, outcome.category);
     }
     if (outcome.state === 'exhausted') {
       this.logger.error(`${label} stopped: ${outcome.reason}`);
@@ -1079,6 +1149,13 @@ export class AgentRuntimeService {
           status: 'succeeded',
           output: outcome.output,
         });
+      } else if (outcome.state === 'blocked') {
+        // The blocked answer is never stored (spec 018, CA7).
+        await this.runsRepository.finish(runId, {
+          ...base,
+          status: 'blocked',
+          block: { stage: outcome.stage, category: outcome.category },
+        });
       } else {
         await this.runsRepository.finish(runId, {
           ...base,
@@ -1092,6 +1169,127 @@ export class AgentRuntimeService {
     } catch (error) {
       this.warnRecord(agent, error);
     }
+  }
+
+  /**
+   * Output guardrails (spec 018, CA7-CA10): a credential, a substantial excerpt
+   * of the instructions, or (by one short model call) a rule the instructions
+   * declare. Returns the category when the text must not be delivered, or null.
+   * When the check cannot be completed (provider, token budget, time limit) it
+   * throws `OutputVerificationError`, so the run fails and nothing is delivered.
+   */
+  private async reviewOutput(
+    agent: AgentRecord,
+    text: string,
+    bounds: RunBounds,
+  ): Promise<{ category: GuardrailCategory } | null> {
+    try {
+      const found = checkOutput(text, agent.instructions);
+      if (found) return { category: found };
+      const violates = await this.ruleVerifier.violatesRules(
+        agent,
+        text,
+        bounds,
+      );
+      return violates ? { category: 'agent_rule' } : null;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `Agent ${agent.id} output could not be verified: ${sanitizeRunError(message)}`,
+      );
+      throw new OutputVerificationError(error);
+    }
+  }
+
+  /** Security event of a block: who, which run, where and why; never the content. */
+  private reportBlocked(
+    agent: AgentRecord,
+    runId: string | null,
+    stage: GuardrailStage,
+    category: GuardrailCategory,
+  ): void {
+    this.securityLog?.event('guardrail_blocked', {
+      ...(agent.ownerId ? { accountId: agent.ownerId } : {}),
+      agentId: agent.id,
+      ...(runId ? { runId } : {}),
+      stage,
+      category,
+    });
+  }
+
+  /**
+   * A run refused at the input stage (spec 018, CA1): recorded as `blocked`
+   * without the offending content, and never started.
+   */
+  private async blockInput(
+    agent: AgentRecord,
+    source: AgentRunSource,
+    category: GuardrailCategory,
+    origin?: RunOrigin,
+    conversationId?: string,
+  ): Promise<RunBlockedError> {
+    const runId = await this.startRecord(
+      agent,
+      source,
+      WITHHELD_INPUT,
+      origin,
+      conversationId,
+    );
+    if (runId) {
+      await this.runsRepository
+        .finish(runId, {
+          state: 'blocked',
+          iterations: 0,
+          transitions: [
+            {
+              from: null,
+              to: 'blocked',
+              reason: `input blocked by a guardrail (${category})`,
+              at: new Date().toISOString(),
+              iteration: null,
+            },
+          ],
+          status: 'blocked',
+          durationMs: 0,
+          block: { stage: 'input', category },
+        })
+        .catch((error: unknown) => this.warnRecord(agent, error));
+    }
+    this.reportBlocked(agent, runId, 'input', category);
+    this.logger.warn(
+      `Agent ${agent.id} via ${source} blocked by an input guardrail (${category})`,
+    );
+    return new RunBlockedError('input', category);
+  }
+
+  /** A run waiting for approval whose agent no longer passes the input guardrails. */
+  private async blockPending(
+    agent: AgentRecord,
+    pending: PendingRun,
+    category: GuardrailCategory,
+  ): Promise<RunBlockedError> {
+    await this.runsRepository
+      .finish(pending.id, {
+        state: 'blocked',
+        iterations: 0,
+        transitions: [
+          ...pending.transitions,
+          {
+            from: 'awaiting_approval',
+            to: 'blocked',
+            reason: `input blocked by a guardrail (${category})`,
+            at: new Date().toISOString(),
+            iteration: null,
+          },
+        ],
+        status: 'blocked',
+        durationMs: 0,
+        ...(pending.usage ? { usage: pending.usage } : {}),
+        block: { stage: 'input', category },
+      })
+      .catch((error: unknown) => this.warnRecord(agent, error));
+    this.reportBlocked(agent, pending.id, 'input', category);
+    return new RunBlockedError('input', category);
   }
 
   private warnRecord(agent: AgentRecord, error: unknown): void {

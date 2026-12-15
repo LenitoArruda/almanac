@@ -440,3 +440,71 @@ describe('hard limits (spec 017)', () => {
     expect(flagged[1]?.reason).toContain('truncated');
   });
 });
+
+describe('output guardrails (spec 018, CA7)', () => {
+  it('blocks a final answer the guardrails refuse: no achieved, no output', async () => {
+    const verifyFinal = vi.fn().mockResolvedValue({ category: 'agent_rule' });
+    const { deps } = setup([{ kind: 'final', answer: 'The price is $10' }], {
+      verifyFinal,
+    });
+    const outcome = await runAgentLoop(deps);
+    expect(verifyFinal).toHaveBeenCalledWith('The price is $10');
+    expect(outcome).toMatchObject({
+      state: 'blocked',
+      stage: 'output',
+      category: 'agent_rule',
+    });
+    expect(outcome).not.toHaveProperty('output');
+    const states = outcome.snapshot.transitions.map((item) => item.to);
+    expect(states).toEqual(['perceiving', 'reasoning', 'blocked']);
+    const last = outcome.snapshot.transitions.at(-1);
+    expect(last?.reason).toBe('output blocked by a guardrail (agent_rule)');
+    expect(JSON.stringify(outcome.snapshot)).not.toContain('$10');
+  });
+
+  it('delivers a final answer the guardrails accept', async () => {
+    const { deps } = setup([{ kind: 'final', answer: 'fine' }], {
+      verifyFinal: () => Promise.resolve(null),
+    });
+    expect(await runAgentLoop(deps)).toMatchObject({
+      state: 'achieved',
+      output: 'fine',
+    });
+  });
+
+  it('checks only the final answer, not tool decisions', async () => {
+    const verifyFinal = vi.fn().mockResolvedValue(null);
+    const { deps } = setup([tool(), { kind: 'final', answer: 'done' }], {
+      verifyFinal,
+    });
+    await runAgentLoop(deps);
+    expect(verifyFinal).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails the run, not exhausts it, when the check cannot be completed', async () => {
+    const { deps } = setup([{ kind: 'final', answer: 'x' }], {
+      verifyFinal: () => Promise.reject(new Error('provider down')),
+    });
+    const outcome = await runAgentLoop(deps);
+    expect(outcome.state).toBe('failed');
+    expect(outcome.snapshot.transitions.at(-1)?.to).toBe('failed');
+  });
+
+  it('allows blocked from the start, from awaiting_approval and from any active state', () => {
+    expect(isTransitionAllowed(null, 'blocked')).toBe(true);
+    expect(isTransitionAllowed('awaiting_approval', 'blocked')).toBe(true);
+    for (const active of [
+      'planning',
+      'perceiving',
+      'reasoning',
+      'acting',
+      'observing',
+      'iterating',
+    ] as RunState[]) {
+      expect(isTransitionAllowed(active, 'blocked')).toBe(true);
+    }
+    expect(isTransitionAllowed('blocked', 'perceiving')).toBe(false);
+    expect(isTransitionAllowed('blocked', 'failed')).toBe(false);
+    expect(isTransitionAllowed('achieved', 'blocked')).toBe(false);
+  });
+});

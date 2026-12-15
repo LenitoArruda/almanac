@@ -18,11 +18,11 @@ import {
 // is simulated (no cost, no network) and time is controlled: the limiter uses
 // the harness clock and the 120 s limit runs under fake timers.
 const generate = vi.fn();
-vi.mock('@mastra/core/agent', () => ({
-  Agent: class {
-    generate = generate;
-  },
-}));
+vi.mock('@mastra/core/agent', async () => {
+  const { mockAgentClass } =
+    await import('../src/modules/agents/agent-model.testing.js');
+  return { Agent: mockAgentClass(() => generate) };
+});
 
 type Reply = {
   text: string;

@@ -7,11 +7,10 @@ import { RunAdmission } from './run-admission.js';
 import { makeCache } from '../cache/cache.fakes.js';
 
 const generate = vi.fn();
-vi.mock('@mastra/core/agent', () => ({
-  Agent: class {
-    generate = generate;
-  },
-}));
+vi.mock('@mastra/core/agent', async () => {
+  const { mockAgentClass } = await import('./agent-model.testing.js');
+  return { Agent: mockAgentClass(() => generate) };
+});
 
 const { AgentRuntimeService } = await import('./agent-runtime.service.js');
 
@@ -266,7 +265,9 @@ describe('token budget per run (CA3)', () => {
   });
 
   it('overshoots by at most one generation', async () => {
-    const { service, runs } = setup({ RUN_TOKEN_BUDGET: '100' });
+    // The last generation may cross the budget; the guardrail check of the
+    // answer (spec 018) still needs budget left, so here it is delivered.
+    const { service, runs } = setup({ RUN_TOKEN_BUDGET: '8000' });
     generate.mockResolvedValue({
       text: JSON.stringify({ action: 'final', answer: 'big' }),
       totalUsage: usage(5000, 2048),
@@ -274,6 +275,23 @@ describe('token budget per run (CA3)', () => {
     await expect(service.run(loopAgent, 'hi')).resolves.toBe('big');
     expect(generate).toHaveBeenCalledTimes(1);
     expect(runs.last()?.inputTokens).toBe(5000);
+  });
+
+  it('does not deliver an answer that spent the whole budget: it could not be verified (spec 018, CA10)', async () => {
+    const { service, runs } = setup({ RUN_TOKEN_BUDGET: '100' });
+    generate.mockResolvedValue({
+      text: JSON.stringify({ action: 'final', answer: 'big' }),
+      totalUsage: usage(5000, 2048),
+    });
+    await expect(service.run(loopAgent, 'hi')).rejects.toThrow(
+      'could not be verified',
+    );
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(runs.last()).toMatchObject({
+      status: 'failed',
+      state: 'failed',
+      output: null,
+    });
   });
 
   it('counts the calls of the openai tool in the same budget', async () => {

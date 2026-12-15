@@ -4,11 +4,10 @@ import { AgentMemoryService } from './agent-memory.service.js';
 import { FakeMemoryStore } from './memory-store.fake.js';
 
 const generate = vi.fn();
-vi.mock('@mastra/core/agent', () => ({
-  Agent: class {
-    generate = generate;
-  },
-}));
+vi.mock('@mastra/core/agent', async () => {
+  const { mockAgentClass } = await import('./agent-model.testing.js');
+  return { Agent: mockAgentClass(() => generate) };
+});
 
 const {
   AgentRuntimeService,

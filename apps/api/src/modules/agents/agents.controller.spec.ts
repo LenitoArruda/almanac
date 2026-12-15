@@ -16,6 +16,7 @@ import type { AccountPrincipal } from '../auth/auth.types.js';
 import { SecurityLog } from '../auth/security-log.js';
 import { RunAdmission } from './run-admission.js';
 import type { AgentRecord } from './agent.types.js';
+import { RunBlockedError } from './guardrails.js';
 
 const OWNER = '99999999-9999-4999-8999-999999999999';
 const OTHER_OWNER = '88888888-8888-4888-8888-888888888888';
@@ -196,6 +197,40 @@ describe('AgentsController (integration)', () => {
       status: 'awaiting_approval',
       plan: '1. Do it',
     });
+  });
+
+  it('POST /agents/:id/run returns 422 with a generic message for a run a guardrail blocked (spec 018)', async () => {
+    repository.findById.mockResolvedValue(makeRecord({ status: 'active' }));
+    runtimeService.run.mockRejectedValue(
+      new RunBlockedError('input', 'credentials'),
+    );
+
+    const response = await request(app.getHttpServer())
+      .post('/agents/11111111-1111-4111-8111-111111111111/run')
+      .send({ input: 'my key is sk-proj-abcdefghijklmnopqrstuvwxyz0123456789' })
+      .expect(422);
+
+    expect(response.body).toEqual({
+      message: 'Your request was blocked by the platform guardrails.',
+      stage: 'input',
+    });
+    expect(JSON.stringify(response.body)).not.toContain('sk-proj');
+  });
+
+  it('POST /agents answers 400 for instructions the guardrails refuse (spec 018)', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/agents')
+      .send({
+        name: 'Leaky',
+        instructions: 'Use password: hunter2hunter2 to log in',
+      })
+      .expect(400);
+
+    expect(response.body.errors).toEqual([
+      { path: 'instructions', message: expect.any(String) },
+    ]);
+    expect(JSON.stringify(response.body)).not.toContain('hunter2');
+    expect(repository.create).not.toHaveBeenCalled();
   });
 
   it('POST /agents/:id/runs/:runId/approve returns the output', async () => {
