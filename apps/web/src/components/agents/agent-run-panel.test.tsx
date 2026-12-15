@@ -206,6 +206,41 @@ describe("run panel", () => {
     expect(message.textContent).not.toContain("sk-secret");
   });
 
+  it.each([
+    [429, {}, /Too many runs right now/],
+    [
+      400,
+      { errors: [{ path: "input", message: "input is too long" }] },
+      /The message is too long/,
+    ],
+    [
+      400,
+      { errors: [{ path: "history", message: "too long together" }] },
+      /The conversation is too long/,
+    ],
+  ])(
+    "explains a %i from the run limits without internals",
+    async (status, extra, expected) => {
+      const agent = serve(makeAgent({ status: "active" }));
+      server.use(
+        http.post(`${API}/agents/${agent.id}/run`, () =>
+          HttpResponse.json(
+            { message: "sk-secret internal detail", ...extra },
+            { status },
+          ),
+        ),
+      );
+      const { user } = renderApp(`/agents/${agent.id}`);
+      await user.type(
+        await screen.findByLabelText("Ask the agent something"),
+        "go",
+      );
+      await user.click(screen.getByRole("button", { name: "Run agent" }));
+      const message = await screen.findByText(expected);
+      expect(message.textContent).not.toContain("sk-secret");
+    },
+  );
+
   it("formats the output as Markdown with highlighted code", async () => {
     const agent = serve(makeAgent({ status: "active" }));
     server.use(

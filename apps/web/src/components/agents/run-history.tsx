@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAgentRuns } from "@/hooks/agents";
 import type { AgentRun, RunState, RunTransition } from "@/lib/api/types";
 import { formatDateTime, formatDuration, needsReply } from "@/lib/format";
+import { describeRunError, describeTokens } from "@/lib/run-limits";
 import { cn } from "@/lib/utils";
 
 const SOURCE: Record<AgentRun["source"], { label: string; tone: BadgeTone }> = {
@@ -53,6 +54,14 @@ function Timeline({ transitions }: { transitions: RunTransition[] }) {
                 <strong>{STATE[t.to].label}</strong>
               </span>
               <span className="text-muted">{t.reason}</span>
+              {t.truncated ? (
+                <Badge
+                  tone="warn"
+                  title="The model reply was cut by the output token limit"
+                >
+                  Truncated
+                </Badge>
+              ) : null}
               {t.cache ? (
                 <Badge
                   tone="info"
@@ -124,6 +133,7 @@ function RunEntry({ run }: { run: AgentRun }) {
   const rejected = run.status === "rejected";
   const state = run.state ? STATE[run.state] : null;
   const source = SOURCE[run.source];
+  const tokens = describeTokens(run);
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -170,6 +180,19 @@ function RunEntry({ run }: { run: AgentRun }) {
         <span className="font-mono text-xs text-muted">
           {formatDuration(run.durationMs)}
         </span>
+        {tokens ? (
+          <span className="font-mono text-xs text-muted" title={tokens.title}>
+            {tokens.label}
+          </span>
+        ) : null}
+        {run.outputTruncated ? (
+          <Badge
+            tone="warn"
+            title="A model reply was cut by the output token limit"
+          >
+            Output truncated
+          </Badge>
+        ) : null}
         <time dateTime={run.createdAt} className="ml-auto text-xs text-muted">
           {formatDateTime(run.createdAt)}
         </time>
@@ -196,7 +219,7 @@ function RunEntry({ run }: { run: AgentRun }) {
         ) : failed ? (
           <Column label="ERROR" tone="fail">
             <span className="text-tag-fail whitespace-pre-wrap">
-              {run.error ?? "The run failed."}
+              {describeRunError(run.error)}
             </span>
           </Column>
         ) : (
@@ -294,7 +317,7 @@ function ConversationItem({ runs }: { runs: AgentRun[] }) {
             <p className="font-mono text-[0.6875rem] tracking-wide text-tag-fail">
               ERROR
             </p>
-            <p className="text-tag-fail">{latest.error ?? "The run failed."}</p>
+            <p className="text-tag-fail">{describeRunError(latest.error)}</p>
           </div>
         ) : awaiting && latest.plan ? (
           <ApprovalPrompt
