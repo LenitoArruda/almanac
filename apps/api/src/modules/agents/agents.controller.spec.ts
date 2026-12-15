@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import { ConflictException, INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
@@ -27,6 +27,7 @@ function makeRecord(overrides: Partial<AgentRecord> = {}): AgentRecord {
     tools: [],
     executionMode: 'single_shot',
     maxIterations: 5,
+    requiresApproval: false,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     ...overrides,
@@ -51,6 +52,8 @@ describe('AgentsController (integration)', () => {
   let runtimeService: {
     invoke: ReturnType<typeof vi.fn>;
     run: ReturnType<typeof vi.fn>;
+    approve: ReturnType<typeof vi.fn>;
+    reject: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(async () => {
@@ -70,6 +73,8 @@ describe('AgentsController (integration)', () => {
     runtimeService = {
       invoke: vi.fn().mockResolvedValue(undefined),
       run: vi.fn(),
+      approve: vi.fn(),
+      reject: vi.fn(),
     };
 
     const moduleRef = await Test.createTestingModule({
@@ -136,6 +141,105 @@ describe('AgentsController (integration)', () => {
       .expect(200);
 
     expect(response.body).toEqual({ output: 'done' });
+  });
+
+  it('POST /agents/:id/run returns 202 with the plan when approval is required', async () => {
+    repository.findById.mockResolvedValue(
+      makeRecord({ status: 'active', requiresApproval: true }),
+    );
+    runtimeService.run.mockResolvedValue({
+      pending: true,
+      runId: '22222222-2222-4222-8222-222222222222',
+      plan: '1. Do it',
+    });
+
+    const response = await request(app.getHttpServer())
+      .post('/agents/11111111-1111-4111-8111-111111111111/run')
+      .send({ input: 'hello' })
+      .expect(202);
+
+    expect(response.body).toEqual({
+      runId: '22222222-2222-4222-8222-222222222222',
+      status: 'awaiting_approval',
+      plan: '1. Do it',
+    });
+  });
+
+  it('POST /agents/:id/runs/:runId/approve returns the output', async () => {
+    repository.findById.mockResolvedValue(makeRecord({ status: 'active' }));
+    runtimeService.approve.mockResolvedValue('done');
+
+    const response = await request(app.getHttpServer())
+      .post(
+        '/agents/11111111-1111-4111-8111-111111111111/runs/22222222-2222-4222-8222-222222222222/approve',
+      )
+      .expect(200);
+
+    expect(response.body).toEqual({ output: 'done' });
+  });
+
+  it('approve maps a domain 409 and hides provider failures as 502', async () => {
+    repository.findById.mockResolvedValue(makeRecord({ status: 'active' }));
+    const url =
+      '/agents/11111111-1111-4111-8111-111111111111/runs/22222222-2222-4222-8222-222222222222/approve';
+    runtimeService.approve.mockRejectedValueOnce(
+      new ConflictException('Run is not awaiting approval'),
+    );
+    await request(app.getHttpServer()).post(url).expect(409);
+
+    runtimeService.approve.mockRejectedValueOnce(new Error('boom sk-secret'));
+    const response = await request(app.getHttpServer()).post(url).expect(502);
+    expect(JSON.stringify(response.body)).not.toContain('sk-secret');
+  });
+
+  it('approve returns 404 for a malformed run id', async () => {
+    repository.findById.mockResolvedValue(makeRecord({ status: 'active' }));
+
+    await request(app.getHttpServer())
+      .post('/agents/11111111-1111-4111-8111-111111111111/runs/nope/approve')
+      .expect(404);
+    expect(runtimeService.approve).not.toHaveBeenCalled();
+  });
+
+  it('POST /agents/:id/runs/:runId/reject accepts an optional reason up to 500 chars', async () => {
+    repository.findById.mockResolvedValue(makeRecord({ status: 'draft' }));
+    runtimeService.reject.mockResolvedValue(undefined);
+    const url =
+      '/agents/11111111-1111-4111-8111-111111111111/runs/22222222-2222-4222-8222-222222222222/reject';
+
+    const response = await request(app.getHttpServer())
+      .post(url)
+      .send({ reason: 'no' })
+      .expect(200);
+    expect(response.body).toEqual({ status: 'rejected' });
+    expect(runtimeService.reject).toHaveBeenCalledWith(
+      expect.anything(),
+      '22222222-2222-4222-8222-222222222222',
+      'no',
+    );
+
+    await request(app.getHttpServer()).post(url).expect(200);
+    await request(app.getHttpServer())
+      .post(url)
+      .send({ reason: 'x'.repeat(501) })
+      .expect(400);
+  });
+
+  it('PATCH and POST accept requiresApproval and reject non-boolean values', async () => {
+    repository.create.mockResolvedValue(makeRecord({ requiresApproval: true }));
+    const created = await request(app.getHttpServer())
+      .post('/agents')
+      .send({ name: 'A', instructions: 'i', requiresApproval: true })
+      .expect(201);
+    expect(created.body.requiresApproval).toBe(true);
+    expect(repository.create).toHaveBeenCalledWith(
+      expect.objectContaining({ requiresApproval: true }),
+    );
+
+    await request(app.getHttpServer())
+      .post('/agents')
+      .send({ name: 'A', instructions: 'i', requiresApproval: 'yes' })
+      .expect(400);
   });
 
   it('POST /agents/:id/run returns 409 for a draft agent and 400 for empty input', async () => {

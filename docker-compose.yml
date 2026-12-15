@@ -9,3 +9,8 @@ services:
       PINECONE_HOST: localhost
     ports:
       - "5080-5090:5080-5090"
+  # In-memory layer of the agent cache (spec 014). Optional: without it the cache uses PostgreSQL only.
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"

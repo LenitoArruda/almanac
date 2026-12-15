@@ -3,9 +3,12 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { PG_POOL } from '../database/database.constants.js';
 import type { RunState, RunTransition } from './agent-loop.js';
+import type { ConversationTurn } from './agent.types.js';
 
 export type AgentRunSource = 'manual' | 'webhook' | 'cron' | 'agent';
-export type AgentRunStatus = 'running' | 'succeeded' | 'failed';
+export type AgentRunStatus =
+  'running' | 'succeeded' | 'failed' | 'awaiting_approval' | 'rejected';
+export type ApprovalDecision = 'approved' | 'rejected';
 
 export type AgentRunResponse = {
   id: string;
@@ -24,6 +27,10 @@ export type AgentRunResponse = {
   state: RunState | null;
   iterations: number | null;
   transitions: RunTransition[];
+  plan: string | null;
+  approvalDecision: ApprovalDecision | null;
+  decidedAt: string | null;
+  rejectionReason: string | null;
 };
 
 type RunRow = {
@@ -43,6 +50,25 @@ type RunRow = {
   state: RunState | null;
   iterations: number | null;
   transitions: RunTransition[] | null;
+  plan: string | null;
+  approval_decision: ApprovalDecision | null;
+  decided_at: Date | null;
+  rejection_reason: string | null;
+};
+
+/** A run waiting for (or being resumed after) a human decision (spec 015). */
+export type PendingRun = {
+  id: string;
+  agentId: string;
+  source: AgentRunSource;
+  status: AgentRunStatus;
+  input: string;
+  plan: string | null;
+  transitions: RunTransition[];
+  conversation: ConversationTurn[];
+  conversationId: string | null;
+  originAgentId: string | null;
+  originDepth: number | null;
 };
 
 export type NewAgentRun = {
@@ -51,6 +77,11 @@ export type NewAgentRun = {
   input: string;
   originAgentId?: string | null;
   conversationId?: string | null;
+  /** Needed to execute the run after approval (spec 015). */
+  conversation?: ConversationTurn[];
+  originDepth?: number | null;
+  /** Starts in `planning` instead of the loop (spec 015). */
+  planning?: boolean;
 };
 
 export type AgentRunProgress = {
@@ -75,8 +106,8 @@ export class AgentRunsRepository {
     const id = randomUUID();
     await this.pool.query(
       `
-        INSERT INTO agent_runs (id, agent_id, source, status, input, objective, duration_ms, origin_agent_id, conversation_id)
-        VALUES ($1, $2, $3, 'running', $4, $4, 0, $5, $6)
+        INSERT INTO agent_runs (id, agent_id, source, status, input, objective, duration_ms, origin_agent_id, conversation_id, conversation_history, origin_depth)
+        VALUES ($1, $2, $3, 'running', $4, $4, 0, $5, $6, $7::jsonb, $8)
       `,
       [
         id,
@@ -85,6 +116,10 @@ export class AgentRunsRepository {
         run.input,
         run.originAgentId ?? null,
         run.conversationId ?? null,
+        run.conversation && run.conversation.length > 0
+          ? JSON.stringify(run.conversation)
+          : null,
+        run.originDepth ?? null,
       ],
     );
     return id;
@@ -127,12 +162,96 @@ export class AgentRunsRepository {
     );
   }
 
+  /** Parks a planned run: plan stored, status `awaiting_approval` (spec 015). */
+  async awaitApproval(
+    id: string,
+    data: { plan: string; transitions: RunTransition[]; durationMs: number },
+  ): Promise<void> {
+    await this.pool.query(
+      `
+        UPDATE agent_runs
+        SET status = 'awaiting_approval', state = 'awaiting_approval', iterations = 0,
+            plan = $2, transitions = $3::jsonb, duration_ms = $4
+        WHERE id = $1
+      `,
+      [id, data.plan, JSON.stringify(data.transitions), data.durationMs],
+    );
+  }
+
+  async findPending(id: string): Promise<PendingRun | null> {
+    const result = await this.pool.query<
+      RunRow & {
+        conversation_history: ConversationTurn[] | null;
+        origin_depth: number | null;
+      }
+    >(
+      `
+        SELECT id, agent_id, source, status, input, plan, transitions, conversation_history,
+               conversation_id, origin_agent_id, origin_depth
+        FROM agent_runs
+        WHERE id = $1
+      `,
+      [id],
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      id: row.id,
+      agentId: row.agent_id,
+      source: row.source,
+      status: row.status,
+      input: row.input,
+      plan: row.plan,
+      transitions: row.transitions ?? [],
+      conversation: row.conversation_history ?? [],
+      conversationId: row.conversation_id,
+      originAgentId: row.origin_agent_id,
+      originDepth: row.origin_depth,
+    };
+  }
+
+  /**
+   * Atomically takes a pending run for execution. Returns false when it is no
+   * longer `awaiting_approval`, so two approvals never run it twice.
+   */
+  async claimApproval(id: string): Promise<boolean> {
+    const result = await this.pool.query(
+      `
+        UPDATE agent_runs
+        SET status = 'running', approval_decision = 'approved', decided_at = NOW()
+        WHERE id = $1 AND status = 'awaiting_approval'
+      `,
+      [id],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  /** Atomically rejects a pending run; false when it is no longer pending. */
+  async reject(
+    id: string,
+    reason: string | null,
+    transition: RunTransition,
+  ): Promise<boolean> {
+    const result = await this.pool.query(
+      `
+        UPDATE agent_runs
+        SET status = 'rejected', state = 'rejected', approval_decision = 'rejected',
+            decided_at = NOW(), rejection_reason = $2,
+            transitions = transitions || $3::jsonb
+        WHERE id = $1 AND status = 'awaiting_approval'
+      `,
+      [id, reason, JSON.stringify([transition])],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
   async findByAgent(agentId: string, limit = 50): Promise<AgentRunResponse[]> {
     const result = await this.pool.query<RunRow>(
       `
         SELECT r.id, r.agent_id, r.source, r.status, r.input, r.output, r.error, r.duration_ms,
                r.created_at, r.objective, r.state, r.iterations, r.transitions,
-               r.origin_agent_id, o.name AS origin_agent_name, r.conversation_id
+               r.origin_agent_id, o.name AS origin_agent_name, r.conversation_id,
+               r.plan, r.approval_decision, r.decided_at, r.rejection_reason
         FROM agent_runs r
         LEFT JOIN agents o ON o.id = r.origin_agent_id
         WHERE r.agent_id = $1
@@ -159,6 +278,10 @@ export class AgentRunsRepository {
       state: row.state,
       iterations: row.iterations,
       transitions: row.transitions ?? [],
+      plan: row.plan,
+      approvalDecision: row.approval_decision,
+      decidedAt: row.decided_at ? row.decided_at.toISOString() : null,
+      rejectionReason: row.rejection_reason,
     }));
   }
 }

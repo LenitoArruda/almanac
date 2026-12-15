@@ -5,6 +5,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import {
+  approveRun,
   createAgent,
   deleteAgent,
   getAgent,
@@ -12,6 +13,7 @@ import {
   listAgentRuns,
   listAgents,
   listTools,
+  rejectRun,
   runAgent,
   sendWebhookTest,
   updateAgent,
@@ -128,6 +130,24 @@ export function useRunAgent(id: string) {
       conversationId?: string;
     }) => runAgent(id, input, history, conversationId),
     // Both successes and failures are recorded in the history.
+    onSettled: () => client.invalidateQueries({ queryKey: agentKeys.runs(id) }),
+  });
+}
+
+/** Approves a run waiting for approval; the run executes and the answer comes back. */
+export function useApproveRun(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (runId: string) => approveRun(id, runId),
+    onSettled: () => client.invalidateQueries({ queryKey: agentKeys.runs(id) }),
+  });
+}
+
+export function useRejectRun(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ runId, reason }: { runId: string; reason?: string }) =>
+      rejectRun(id, runId, reason),
     onSettled: () => client.invalidateQueries({ queryKey: agentKeys.runs(id) }),
   });
 }

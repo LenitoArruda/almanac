@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { CacheService } from '../cache/cache.service.js';
 import { RagController } from './rag.controller.js';
 import { RAG_CONFIG, readRagConfig } from './rag.config.js';
 import { RAG_EMBEDDER, RAG_STORE, RagService } from './rag.service.js';
@@ -28,8 +29,9 @@ import { PineconeVectorStore } from './vector-store.js';
         config: ReturnType<typeof readRagConfig>,
         store: PineconeVectorStore,
         embedder: OpenAiEmbedder,
-      ) => new RagService(config, store, embedder),
-      inject: [RAG_CONFIG, RAG_STORE, RAG_EMBEDDER],
+        cache: CacheService,
+      ) => new RagService(config, store, embedder, cache),
+      inject: [RAG_CONFIG, RAG_STORE, RAG_EMBEDDER, CacheService],
     },
   ],
 })

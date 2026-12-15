@@ -1,4 +1,5 @@
 import { RefreshCw } from "lucide-react";
+import { ApprovalPrompt } from "@/components/agents/approval-prompt";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Markdown } from "@/components/ui/markdown";
@@ -16,6 +17,9 @@ const SOURCE: Record<AgentRun["source"], { label: string; tone: BadgeTone }> = {
 };
 
 const STATE: Record<RunState, { label: string; tone: BadgeTone }> = {
+  planning: { label: "Planning", tone: "info" },
+  awaiting_approval: { label: "Awaiting approval", tone: "warn" },
+  rejected: { label: "Rejected", tone: "neutral" },
   perceiving: { label: "Perceiving", tone: "info" },
   reasoning: { label: "Reasoning", tone: "info" },
   acting: { label: "Acting", tone: "info" },
@@ -49,6 +53,14 @@ function Timeline({ transitions }: { transitions: RunTransition[] }) {
                 <strong>{STATE[t.to].label}</strong>
               </span>
               <span className="text-muted">{t.reason}</span>
+              {t.cache ? (
+                <Badge
+                  tone="info"
+                  title={`Served from the ${t.cache === "redis" ? "in-memory (Redis)" : "storage (PostgreSQL)"} cache`}
+                >
+                  Cache · {t.cache === "redis" ? "memory" : "storage"}
+                </Badge>
+              ) : null}
             </p>
             {t.action ? (
               <p className="font-mono text-xs break-words">
@@ -108,14 +120,36 @@ function Column({
 function RunEntry({ run }: { run: AgentRun }) {
   const failed = run.status === "failed";
   const running = run.status === "running";
+  const awaiting = run.status === "awaiting_approval";
+  const rejected = run.status === "rejected";
   const state = run.state ? STATE[run.state] : null;
   const source = SOURCE[run.source];
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <Badge tone={running ? "info" : failed ? "fail" : "ok"}>
+        <Badge
+          tone={
+            awaiting
+              ? "warn"
+              : rejected
+                ? "neutral"
+                : running
+                  ? "info"
+                  : failed
+                    ? "fail"
+                    : "ok"
+          }
+        >
           <Dot />
-          {running ? "Running" : failed ? "Failed" : "Succeeded"}
+          {awaiting
+            ? "Awaiting approval"
+            : rejected
+              ? "Rejected"
+              : running
+                ? "Running"
+                : failed
+                  ? "Failed"
+                  : "Succeeded"}
         </Badge>
         <Badge tone={source.tone}>
           {source.label}
@@ -123,7 +157,7 @@ function RunEntry({ run }: { run: AgentRun }) {
             ? ` · ${run.originAgentName}`
             : null}
         </Badge>
-        {state ? (
+        {state && !awaiting && !rejected ? (
           <Badge tone={state.tone} title="Loop state">
             State: {state.label}
           </Badge>
@@ -144,7 +178,18 @@ function RunEntry({ run }: { run: AgentRun }) {
         <Column label="INPUT">
           <Markdown>{run.input}</Markdown>
         </Column>
-        {running ? (
+        {awaiting ? (
+          <Column label="OUTPUT">
+            <span className="text-muted">Waiting for approval…</span>
+          </Column>
+        ) : rejected ? (
+          <Column label="REJECTED">
+            <span className="whitespace-pre-wrap">
+              Nothing was executed.
+              {run.rejectionReason ? ` Reason: ${run.rejectionReason}` : ""}
+            </span>
+          </Column>
+        ) : running ? (
           <Column label="OUTPUT">
             <span className="text-muted">In progress…</span>
           </Column>
@@ -160,6 +205,19 @@ function RunEntry({ run }: { run: AgentRun }) {
           </Column>
         )}
       </div>
+      {awaiting && run.plan ? (
+        <ApprovalPrompt agentId={run.agentId} runId={run.id} plan={run.plan} />
+      ) : run.plan ? (
+        <details className="text-sm">
+          <summary className="cursor-pointer font-mono text-xs text-muted">
+            Plan
+            {run.approvalDecision === "approved" ? " · approved" : ""}
+          </summary>
+          <div className="mt-2 rounded-md border border-line bg-paper/40 p-3">
+            <Markdown>{run.plan}</Markdown>
+          </div>
+        </details>
+      ) : null}
       {run.transitions.length > 0 ? (
         <Timeline transitions={run.transitions} />
       ) : null}
@@ -174,6 +232,8 @@ function ConversationItem({ runs }: { runs: AgentRun[] }) {
   const first = runs[0] as AgentRun;
   const latest = runs[runs.length - 1] as AgentRun;
   const failed = latest.status === "failed";
+  const awaiting = latest.status === "awaiting_approval";
+  const rejected = latest.status === "rejected";
   const pending =
     latest.status === "succeeded" && needsReply(latest.output ?? "");
   // The agent's answer to run N is the question the user's next message answers.
@@ -188,9 +248,27 @@ function ConversationItem({ runs }: { runs: AgentRun[] }) {
     <li className={cn("space-y-3", ITEM)} aria-label="Conversation">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Badge tone="info">Conversation</Badge>
-        <Badge tone={failed ? "fail" : pending ? "warn" : "ok"}>
+        <Badge
+          tone={
+            failed
+              ? "fail"
+              : awaiting || pending
+                ? "warn"
+                : rejected
+                  ? "neutral"
+                  : "ok"
+          }
+        >
           <Dot />
-          {failed ? "Failed" : pending ? "Waiting for reply" : "Succeeded"}
+          {failed
+            ? "Failed"
+            : awaiting
+              ? "Awaiting approval"
+              : rejected
+                ? "Rejected"
+                : pending
+                  ? "Waiting for reply"
+                  : "Succeeded"}
         </Badge>
         <span className="font-mono text-xs text-muted">
           {runs.length} messages
@@ -218,6 +296,17 @@ function ConversationItem({ runs }: { runs: AgentRun[] }) {
             </p>
             <p className="text-tag-fail">{latest.error ?? "The run failed."}</p>
           </div>
+        ) : awaiting && latest.plan ? (
+          <ApprovalPrompt
+            agentId={latest.agentId}
+            runId={latest.id}
+            plan={latest.plan}
+          />
+        ) : rejected ? (
+          <p className="text-muted">
+            Plan rejected. Nothing was executed.
+            {latest.rejectionReason ? ` Reason: ${latest.rejectionReason}` : ""}
+          </p>
         ) : !pending ? (
           <div className="space-y-1">
             <p className="font-mono text-[0.6875rem] tracking-wide text-muted">

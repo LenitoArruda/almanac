@@ -65,6 +65,7 @@ const modelSettingsShape = {
   tools: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
   executionMode: z.enum(['single_shot', 'loop']).optional(),
   maxIterations: z.number().int().min(1).max(10).optional(),
+  requiresApproval: z.boolean().optional(),
 };
 
 export const createAgentSchema = z
@@ -104,6 +105,12 @@ export const runAgentSchema = z
     history: z.array(conversationTurnSchema).max(40).optional(),
     // Groups the runs of one conversation in the run history.
     conversationId: z.uuid().optional(),
+  })
+  .strict();
+
+export const rejectRunSchema = z
+  .object({
+    reason: z.string().trim().max(500).optional(),
   })
   .strict();
 

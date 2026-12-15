@@ -430,6 +430,44 @@ describe("edit agent", () => {
     await waitFor(() => expect(received).toEqual({ status: "active" }));
   });
 
+  it("toggles Require approval and patches only that field (CA1, CA16)", async () => {
+    let received: unknown;
+    serveAgent((body) => {
+      received = body;
+      return { ...agent, requiresApproval: true };
+    });
+    const { user } = renderApp(`/agents/${agent.id}/edit`);
+    const toggle = await screen.findByLabelText("Require approval");
+    expect(toggle).not.toBeChecked();
+    expect(
+      screen.getByText(
+        "Runs wait for your approval of a plan before anything is executed.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(toggle);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(received).toEqual({ requiresApproval: true }));
+  });
+
+  it("creates an agent that requires approval", async () => {
+    const created = makeAgent({ name: "Safe", requiresApproval: true });
+    let body: Record<string, unknown> = {};
+    server.use(
+      http.get(`${API}/agents`, () => HttpResponse.json([])),
+      http.get(`${API}/agents/${created.id}`, () => HttpResponse.json(created)),
+      http.post(`${API}/agents`, async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(created, { status: 201 });
+      }),
+    );
+    const { user } = renderApp("/agents/new");
+    await user.type(screen.getByLabelText("Name"), "Safe");
+    await user.type(screen.getByLabelText("System prompt"), "Go");
+    await user.click(screen.getByLabelText("Require approval"));
+    await user.click(screen.getByRole("button", { name: "Create agent" }));
+    await waitFor(() => expect(body.requiresApproval).toBe(true));
+  });
+
   it("sends nothing and shows no success message when nothing changed", async () => {
     let patched = false;
     serveAgent(() => {

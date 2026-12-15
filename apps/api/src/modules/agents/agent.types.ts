@@ -41,6 +41,7 @@ export type AgentRecord = {
   tools: string[];
   executionMode: ExecutionMode;
   maxIterations: number;
+  requiresApproval: boolean;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -57,6 +58,7 @@ export type AgentResponse = {
   tools: string[];
   executionMode: ExecutionMode;
   maxIterations: number;
+  requiresApproval: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -72,6 +74,7 @@ export type CreateAgentInput = {
   tools?: string[];
   executionMode?: ExecutionMode;
   maxIterations?: number;
+  requiresApproval?: boolean;
 };
 
 export type UpdateAgentInput = Partial<CreateAgentInput>;
@@ -104,6 +107,7 @@ export function toAgentResponse(record: AgentRecord): AgentResponse {
     tools: record.tools,
     executionMode: record.executionMode,
     maxIterations: record.maxIterations,
+    requiresApproval: record.requiresApproval,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
   };
