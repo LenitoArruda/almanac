@@ -55,7 +55,13 @@ export async function osShell(
   input: OsShellInput,
   config: CommandToolConfig = readCommandToolConfig(),
   env: NodeJS.ProcessEnv = process.env,
+  signal?: AbortSignal,
 ): Promise<OsShellResult> {
+  // The run's time limit (spec 017, CA6): never start a process after it, and
+  // end the running one, with its children, when it hits.
+  if (signal?.aborted) {
+    throw new Error('Shell command aborted: run time limit reached');
+  }
   const startedAt = Date.now();
   return new Promise<OsShellResult>((resolve, reject) => {
     const child = spawn(input.command, {
@@ -84,6 +90,14 @@ export async function osShell(
       return next;
     };
 
+    const onAbort = () => {
+      timedOut = true;
+      killTree(child.pid);
+      child.kill('SIGKILL');
+      reject(new Error('Shell command aborted: run time limit reached'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+
     const timer = setTimeout(() => {
       timedOut = true;
       killTree(child.pid);
@@ -100,10 +114,12 @@ export async function osShell(
     });
     child.on('error', (error) => {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
       reject(new Error(`Could not run shell command: ${error.message}`));
     });
     child.on('close', (exitCode) => {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
       if (timedOut) return;
       resolve({
         exitCode,

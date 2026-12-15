@@ -18,7 +18,7 @@
 | Onda | Specs | Lançada em | Concluída em | Merge/push |
 | ---- | ----- | ---------- | ------------ | ---------- |
 | 1    | 017   | lançada    |              |            |
-| 2    | 018   |            |              |            |
+| 2    | 018   | lançada    |              |            |
 | 3    | 019   |            |              |            |
 
 ## 3. Grafo de dependências
@@ -42,3 +42,6 @@
 
 | Spec | Resultado | Commit da spec | Merge | QA  | Bloqueios |
 | ---- | --------- | -------------- | ----- | --- | --------- |
+
+- 2026-12-15 — [017] concluído: RESULTADO ok (commits ea85a80, e75e025, e8e0baf, 3c9a867). Usuário mandou commitar o trabalho local (3c8b421, 7dbf05e). Merge `8a1269b`; QA: lint, types, e2e, evals 50/50, build verdes; web com 1 flake de carga em `tools.test.tsx` (passou isolado e em 2 reruns). os.shell ligado ao prazo rígido (follow-up da 017, commit à parte). Sem push.
+- 2026-12-15 — [018] worktree criado; subagente lançado (background).

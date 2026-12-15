@@ -41,4 +41,31 @@ describe('os.shell tool', () => {
       ),
     ).rejects.toThrow(/timed out/);
   });
+
+  it('does not start when the run time limit already passed (spec 017, CA6)', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      osShell(
+        { command: 'echo never' },
+        config,
+        process.env,
+        controller.signal,
+      ),
+    ).rejects.toThrow(/run time limit/);
+  });
+
+  it('ends a running command when the run time limit hits (spec 017, CA6)', async () => {
+    const controller = new AbortController();
+    const started = Date.now();
+    const pending = osShell(
+      { command: 'node -e "setTimeout(()=>{},10000)"' },
+      { ...config, timeoutMs: 8000 },
+      process.env,
+      controller.signal,
+    );
+    setTimeout(() => controller.abort(), 150);
+    await expect(pending).rejects.toThrow(/run time limit/);
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
 });

@@ -89,7 +89,13 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
     description:
       'Execute a shell command on the API host and return stdout, stderr, and exit code. Use it for local verification: ls, git status, tests, scripts. Prefer non-interactive commands.',
     inputSchema: osShellInputSchema,
-    execute: ((input: never) => osShell(input)) as ToolDefinition['execute'],
+    execute: ((input: never, context?: ToolContext) =>
+      osShell(
+        input,
+        undefined,
+        undefined,
+        context?.signal,
+      )) as ToolDefinition['execute'],
   },
   {
     id: 'memory.save',
