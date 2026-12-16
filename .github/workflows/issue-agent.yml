@@ -1,0 +1,162 @@
+# Issue agent (spec 021): when an eligible issue is opened, an OpenAI model (through the OpenAI CLI)
+# implements it and the agent opens a pull request, or it comments why it did not. Details:
+# .docs/QA.md section 6 and the plan .plans/021-issue-to-pr-agent-plan.md.
+#
+# Security model (read before editing):
+# - `issues` events run the workflow file of the DEFAULT branch, so an issue cannot rewrite it.
+# - The issue text is untrusted. It is never interpolated into a `run:` script; code reads it from
+#   the API and hands it to the model as one argv element.
+# - The job that has the OpenAI key (`propose`) has no GitHub token and no write permission.
+# - The job that writes to GitHub (`respond`) has the GitHub App token but not the OpenAI key; it
+#   validates the model proposal again and writes through the API. Nothing the model produced is
+#   ever executed, and `bun install` is never run, so no repository hook or script runs.
+# - The pull request is opened with a GitHub App token because a pull request opened with the
+#   default GITHUB_TOKEN does not trigger the review (022) and QA (023) workflows.
+name: Issue agent
+
+on:
+  issues:
+    types: [opened]
+  # Manual rerun of one issue (CA7). GitHub only lets users with write access dispatch a workflow.
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Number of the issue to run the agent on
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: issue-agent-${{ github.event.issue.number || inputs.issue_number }}
+  cancel-in-progress: false
+
+env:
+  # Keep in sync with devEngines.packageManager in package.json.
+  BUN_VERSION: "1.4.4"
+  PYTHON_VERSION: "3.12"
+  # The `openai` command was removed from the SDK after 2.x, so this version is pinned on purpose.
+  OPENAI_CLI_VERSION: "2.30.0"
+  ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+  # Optional repository variables (not secrets). Empty means the default of the code.
+  ISSUE_AGENT_MODEL: ${{ vars.ISSUE_AGENT_MODEL }}
+  ISSUE_AGENT_MAX_FILES: ${{ vars.ISSUE_AGENT_MAX_FILES }}
+  ISSUE_AGENT_MAX_LINES: ${{ vars.ISSUE_AGENT_MAX_LINES }}
+  ISSUE_AGENT_MAX_OPEN_PRS: ${{ vars.ISSUE_AGENT_MAX_OPEN_PRS }}
+  ISSUE_AGENT_MAX_CONTEXT_CHARS: ${{ vars.ISSUE_AGENT_MAX_CONTEXT_CHARS }}
+
+jobs:
+  gate:
+    # Manual runs are only trusted from the default branch (the workflow file comes from the ref).
+    if: github.event_name != 'workflow_dispatch' || github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      outcome: ${{ steps.gate.outputs.outcome }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # Eligibility (write access of the author), idempotency and the open-PR limit. Ends with
+      # `skip` (no comment, no model call) for anyone without write access (CA2).
+      - id: gate
+        run: bun packages/issue-agent/src/cli.ts gate --out gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: issue-agent-gate
+          path: gate
+          retention-days: 3
+          overwrite: true
+          if-no-files-found: ignore
+
+  propose:
+    needs: gate
+    if: needs.gate.outputs.outcome == 'run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # Read only: the checkout is the trusted default branch and holds no credentials.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install the OpenAI CLI (pinned)
+        run: |
+          python -m pip install --no-cache-dir "openai==${OPENAI_CLI_VERSION}"
+          openai --version
+      - uses: actions/download-artifact@v4
+        with:
+          name: issue-agent-gate
+          path: gate
+      # The only step with the OpenAI key. No GitHub token, no write permission.
+      - name: Ask the model (two calls) and validate its proposal
+        timeout-minutes: 4
+        run: bun packages/issue-agent/src/cli.ts propose --in gate --out proposal
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue-agent-proposal
+          path: proposal
+          retention-days: 3
+          overwrite: true
+          if-no-files-found: ignore
+
+  respond:
+    needs: [gate, propose]
+    # Runs after a failure of `propose` too: it posts the short failure comment (CA11).
+    if: always() && needs.gate.result == 'success' && needs.gate.outputs.outcome != 'skip'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # Short-lived installation token of the GitHub App, limited to this repository and to
+      # contents, pull requests and issues. Opening the PR as the App makes it trigger 022 and 023.
+      - id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.ISSUE_AGENT_APP_ID }}
+          private-key: ${{ secrets.ISSUE_AGENT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+      - uses: actions/download-artifact@v4
+        with:
+          name: issue-agent-gate
+          path: gate
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: issue-agent-proposal
+          path: proposal
+      # Validates the proposal again, then writes a branch and a PR through the API, or comments.
+      - run: bun packages/issue-agent/src/cli.ts respond --in gate --proposal proposal
+        env:
+          AGENT_TOKEN: ${{ steps.app.outputs.token }}
+          PROPOSE_RESULT: ${{ needs.propose.result }}

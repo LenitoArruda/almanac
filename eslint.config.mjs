@@ -37,6 +37,7 @@ export default [
   ...scopeConfigs(baseConfig, [
     "apps/api/**/*.{js,mjs,cjs,ts,tsx}",
     "packages/pr-qa/**/*.{js,mjs,cjs,ts,tsx}",
+    "packages/issue-agent/**/*.{js,mjs,cjs,ts,tsx}",
   ]),
   ...scopeConfigs(reactInternalConfig, [
     "apps/web/**/*.{js,mjs,cjs,ts,tsx}",
