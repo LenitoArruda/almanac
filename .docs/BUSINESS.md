@@ -48,7 +48,7 @@ Oferecer uma plataforma única para gerenciar agentes privados/customizados, com
 ## 6. Fora de escopo (por enquanto)
 
 - Marketplace público de agentes
-- Execução/orquestração complexa multiagente em produção (a execução individual está no MVP)
+- Execução/orquestração complexa multiagente em produção (a execução individual está no MVP). Exceção registrada: existe um fluxo multiagentes **externo à plataforma**, que roda no GitHub Actions e serve ao próprio repositório, não aos usuários do produto. Na spec 021, uma issue aberta por quem tem permissão de escrita é implementada por um agente da OpenAI (OpenAI CLI), que abre um PR ligado à issue ou comenta por que não implementou; os agentes de review (spec 022) e de QA (spec 023) agem sobre o PR. Esse fluxo não usa os agentes, runs, tools nem a API do Almanac, não aparece no console e não muda o escopo do produto; o agente nunca mescla nem aprova PR. Operação: [QA.md §6](./QA.md#6-agente-que-implementa-issues-spec-021)
 - Multi-tenancy avançado
 - Billing
 
