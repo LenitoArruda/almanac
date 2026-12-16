@@ -1,9 +1,9 @@
 # 020 - Tool `github.create_issue` (criar issues no GitHub)
 
-- **Status:** draft
+- **Status:** ready
 - **Data:** 2026-12-15
-- **Atualizado em:** 2026-12-15
-- **Aprovação:** pendente. Pedido direto do usuário no chat ("adicionar uma nova tool para criar issues no GitHub, através do GH CLI, que está instalado e autenticado, neste repositório"). Fatia 1 de 4 do fluxo multiagentes e multiplataforma (020 tool de issues · 021 agente que implementa issues · 022 code review do PR · 023 QA do PR).
+- **Atualizado em:** 2026-12-15 (aprovada; refinada: contradição entre repositório padrão e tool recusando sem configuração, registro em log, referência de verificação)
+- **Aprovação:** **aprovada pelo usuário no chat em 2026-12-15**, com as propostas das decisões abertas valendo até decisão diferente. Pedido direto do usuário no chat ("adicionar uma nova tool para criar issues no GitHub, através do GH CLI, que está instalado e autenticado, neste repositório"). Fatia 1 de 4 do fluxo multiagentes e multiplataforma (020 tool de issues · 021 agente que implementa issues · 022 code review do PR · 023 QA do PR).
 - **Relacionado:** [004-agent-tools.md](./004-agent-tools.md), [006-tool-os-command.md](./006-tool-os-command.md), [015-agent-approval.md](./015-agent-approval.md), [016-account-auth-and-isolation.md](./016-account-auth-and-isolation.md), [021-issue-to-pr-agent.md](./021-issue-to-pr-agent.md), [RULES.md](../.docs/RULES.md)
 
 ## 1. Contexto e problema
@@ -53,7 +53,7 @@ Ao final desta entrega, um agente com a tool habilitada consegue criar uma issue
 
 ### Critérios de aceite
 
-- [ ] **CA1 — Criar:** dado um título válido e o GitHub CLI autenticado, quando o agente chamar `github.create_issue`, então uma issue é criada **no repositório configurado** e a tool devolve número, URL e título.
+- [ ] **CA1 — Criar:** dado um título válido e o GitHub CLI autenticado, quando o agente chamar `github.create_issue`, então uma issue é criada **no repositório configurado**, a tool devolve número, URL e título e a criação é registrada no log da API (agente e número da issue), sem credenciais.
 - [ ] **CA2 — Validação:** dado título vazio ou acima do limite, corpo acima do limite ou rótulos acima do limite, então a tool falha com erro de validação **sem** chamar o GitHub.
 - [ ] **CA3 — Repositório fixo:** dado qualquer entrada, incluindo tentativas de passar outro repositório (campo extra, texto no título ou no corpo), então a issue só pode ser criada no repositório configurado; campos desconhecidos são recusados.
 - [ ] **CA4 — Sem interpretação de shell:** dado título ou corpo com metacaracteres (`;`, `&&`, `$(...)`, crases, quebras de linha), então o texto é gravado literalmente na issue e nada é executado.
@@ -62,7 +62,7 @@ Ao final desta entrega, um agente com a tool habilitada consegue criar uma issue
 - [ ] **CA7 — Autenticação ou CLI ausente:** dado GitHub CLI não instalado, não autenticado ou token inválido, então a tool retorna erro de configuração claro ("GitHub CLI is not authenticated" ou equivalente) e o run continua registrado; nenhum token, saída bruta do CLI ou caminho local aparece na resposta ou no log.
 - [ ] **CA8 — Falhas do GitHub:** dado rótulo inexistente, repositório sem permissão, limite de taxa, timeout ou erro de rede, então a tool retorna erro legível (apenas o motivo geral), sem criar issue parcial nem expor detalhes internos.
 - [ ] **CA9 — Marca de origem:** dado uma issue criada pela tool, então ela carrega a marca de origem definida na decisão aberta 3 e o corpo informa qual agente a criou.
-- [ ] **CA10 — Catálogo e habilitação:** `GET /tools` lista `github.create_issue` com seus parâmetros; um agente só a usa quando habilitada; run por webhook, cron ou encadeamento segue as mesmas regras e limites, sem confirmação interativa (a aprovação prévia da spec 015, quando ligada no agente, se aplica).
+- [ ] **CA10 — Catálogo e habilitação:** `GET /tools` lista `github.create_issue` com seus parâmetros; um agente só a usa quando habilitada; dado que o operador não habilitou a tool por configuração (decisão aberta 1), então a chamada é recusada com erro claro e nada é criado; run por webhook, cron ou encadeamento segue as mesmas regras e limites, sem confirmação interativa (a aprovação prévia da spec 015, quando ligada no agente, se aplica).
 - [ ] **CA11 — Verificação real:** dado o GitHub CLI autenticado, um agente com a tool cria uma issue de teste no repositório e o usuário a vê no GitHub.
 
 ## 5. Contratos / impacto técnico
@@ -88,6 +88,6 @@ Ao final desta entrega, um agente com a tool habilitada consegue criar uma issue
 
 ## 8. Decisões abertas
 
-1. **Quem pode usar a tool com contas múltiplas (spec 016):** proposto: a tool só existe quando o operador configurar o repositório alvo (sem configuração, recusa tudo), e a spec 016 decide o gate para tools de alto impacto. Impacto: uso da identidade do operador. Dono: usuário/produto.
+1. **Quem pode usar a tool com contas múltiplas (spec 016):** proposto: a tool vem **desligada** e só executa quando o operador a habilitar por configuração de ambiente (o exemplo de configuração traz o repositório deste projeto como alvo), alinhado à proposta da spec 016 para tools de S.O.; papéis e gates por conta ficam para a spec 016. Impacto: uso da identidade do operador. Dono: usuário/produto.
 2. **Limites padrão:** adotados os valores da tabela da seção 4 até decisão diferente. Dono: usuário.
 3. **Formato da marca de origem:** proposto: um rótulo fixo nas issues criadas pela tool, criado se não existir, mais uma linha no corpo com o agente de origem. Impacto: como a spec 021 distingue issues de agentes das de pessoas. Dono: usuário/engenharia.
