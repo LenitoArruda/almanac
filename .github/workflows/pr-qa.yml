@@ -1,0 +1,199 @@
+# PR QA agent (spec 023): runs the project QA on every eligible pull request and posts ONE comment
+# with a verdict and the state of ten dimensions. Details: .docs/QA.md section 5 and the plan
+# .plans/023-pr-qa-agent-plan.md.
+#
+# Security model (read before editing):
+# - `pull_request_target` makes the workflow file and the QA code come from the BASE branch, so a
+#   pull request cannot rewrite them to leak a secret.
+# - The job that runs the PR code (`checks`) has no secrets and a read-only token.
+# - The job that has the Anthropic key (`qa-agent`) never installs or runs PR code; the agent there
+#   can only read files.
+# - Never interpolate PR-controlled text (title, body, branch names) into a `run:` script.
+name: PR QA
+
+on:
+  pull_request_target:
+    types: [opened, ready_for_review]
+  # Manual rerun (CA9). GitHub only lets users with write access dispatch a workflow.
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Number of the pull request to (re)evaluate
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: pr-qa-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: false
+
+env:
+  # Keep in sync with devEngines.packageManager in package.json.
+  BUN_VERSION: "1.4.4"
+  NODE_VERSION: "24"
+  PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+
+jobs:
+  eligibility:
+    # Manual runs are only trusted from the default branch (the workflow file comes from the ref).
+    if: github.event_name != 'workflow_dispatch' || github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: write
+    outputs:
+      eligible: ${{ steps.gate.outputs.eligible }}
+      head_sha: ${{ steps.gate.outputs.head_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # Drafts do nothing; forks get a short notice; everything else is eligible (CA1).
+      - id: gate
+        run: bun packages/pr-qa/src/cli.ts eligibility
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  checks:
+    needs: eligibility
+    if: needs.eligibility.outputs.eligible == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    permissions:
+      contents: read
+    env:
+      # Placeholder, not a secret: the current E2E suite never opens a database connection.
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pr_qa
+    steps:
+      # Trusted QA code from the base branch.
+      - uses: actions/checkout@v4
+        with:
+          path: trusted
+          persist-credentials: false
+      # The pull request code, same repository only (forks are refused by `eligibility`).
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ needs.eligibility.outputs.head_sha }}
+          path: pr
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # Runs install, lint, types, unit, build, e2e, evals and integration (if it exists) and
+      # records the result of each command. A failing command is data, not a job failure.
+      - run: bun trusted/packages/pr-qa/src/cli.ts run-checks --cwd pr --out results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr-qa-results
+          path: results
+          retention-days: 7
+          if-no-files-found: ignore
+
+  qa-agent:
+    needs: [eligibility, checks]
+    if: needs.eligibility.outputs.eligible == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: trusted
+          persist-credentials: false
+      # Read only: nothing from this checkout is installed or executed in this job.
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ needs.eligibility.outputs.head_sha }}
+          path: pr
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: pr-qa-results
+          path: results
+      - name: Install the Claude Code CLI (pinned)
+        run: npm install -g @anthropic-ai/claude-code@2.1.348
+      - name: Collect the PR context and the deterministic findings
+        run: bun trusted/packages/pr-qa/src/cli.ts prepare --results results --out agent
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      # The only step with the Anthropic key. Read-only tools, the trusted checkout as working
+      # directory (so `.claude/` and hooks of the PR are never loaded), no GitHub token.
+      - name: Run the QA agent (read only)
+        timeout-minutes: 4
+        working-directory: trusted
+        run: |
+          claude -p \
+            --output-format json \
+            --model "$PR_QA_MODEL" \
+            --tools "Read,Grep,Glob" \
+            --allowedTools "Read,Grep,Glob" \
+            --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task" \
+            --permission-mode dontAsk \
+            --setting-sources user \
+            --settings '{"permissions":{"deny":["Read(//proc/**)","Read(//sys/**)","Read(**/.env)","Read(**/.env.*)","Read(//home/**/.ssh/**)","Read(//home/**/.config/**)"]}}' \
+            --add-dir "$GITHUB_WORKSPACE/agent" \
+            --add-dir "$GITHUB_WORKSPACE/pr" \
+            --no-session-persistence \
+            --max-budget-usd 3 \
+            < "$GITHUB_WORKSPACE/agent/prompt.md" > "$GITHUB_WORKSPACE/agent/claude-output.json"
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          PR_QA_MODEL: ${{ vars.PR_QA_MODEL || 'sonnet' }}
+      # Verdict, formatting, secret filtering and the single comment (update, never duplicate).
+      - name: Publish the QA comment
+        run: bun trusted/packages/pr-qa/src/cli.ts publish --results results --agent agent
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # Only so their exact values are masked in anything that gets published.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+
+  failure-notice:
+    needs: [eligibility, checks, qa-agent]
+    if: >-
+      always() && (needs.eligibility.result == 'failure' ||
+      (needs.eligibility.outputs.eligible == 'true' &&
+      (needs.checks.result != 'success' || needs.qa-agent.result != 'success')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: trusted
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: pr-qa-results
+          path: results
+      # CA13: no verdict, only what was evaluated until the failure.
+      - run: bun trusted/packages/pr-qa/src/cli.ts fail-notice --results results
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FAILURE_REASON: >-
+            A job of the QA workflow did not finish (eligibility: ${{ needs.eligibility.result }},
+            checks: ${{ needs.checks.result }}, qa-agent: ${{ needs.qa-agent.result }}).

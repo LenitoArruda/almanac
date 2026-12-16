@@ -1,0 +1,21 @@
+{
+  "name": "@repo/pr-qa",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic logic and CLI of the PR QA workflow (spec 023). Not part of the API runtime.",
+  "scripts": {
+    "lint": "eslint . --max-warnings 0",
+    "types:check": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@repo/eslint-config": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "^24.0.0",
+    "eslint": "10.9.1",
+    "typescript": "^6.0.2",
+    "vitest": "^4.1.2"
+  }
+}

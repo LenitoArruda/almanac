@@ -1,8 +1,8 @@
 # 023 - Agente da Claude para QA de PR
 
-- **Status:** ready
+- **Status:** done
 - **Data:** 2026-12-15
-- **Atualizado em:** 2026-12-15 (aprovada; refinada: CA15 coerente com a ausência de testes de integração, reexecução manual no CA9)
+- **Atualizado em:** 2026-12-15 (implementada, com a verificação real no GitHub (CA15) e a primeira execução do agente pendentes; aprovada; refinada: CA15 coerente com a ausência de testes de integração, reexecução manual no CA9)
 - **Aprovação:** **aprovada pelo usuário no chat em 2026-12-15**, com as propostas das decisões abertas valendo até decisão diferente. Pedido direto do usuário no chat ("criar um novo agente na Claude que irá realizar o QA do PR: qualidade de código, padrões, funcionalidade, guidelines, segurança, convenções, funcionamento, testes unitários, de integração e E2E; ao final, postar um comentário no PR com o output de qualidade"). Fatia 4 de 4 do fluxo multiagentes e multiplataforma (020 tool de issues · 021 agente que implementa issues · 022 code review do PR · 023).
 - **Relacionado:** [021-issue-to-pr-agent.md](./021-issue-to-pr-agent.md), [022-pr-code-review-agent.md](./022-pr-code-review-agent.md), [QA.md](../.docs/QA.md), [RULES.md](../.docs/RULES.md), [DEVELOPMENT.md](../.docs/DEVELOPMENT.md)
 

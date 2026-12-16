@@ -114,3 +114,45 @@ Uma tarefa só está concluída quando:
 - [ ] Lint, types, testes, build e `bun run evals` relevantes passaram, e o resultado dos evals está no relatório final.
 - [ ] Docs afetadas foram atualizadas.
 - [ ] O relatório final foi entregue (decisões, QA manual, arquivos, libs, racionais).
+
+---
+
+## 5. QA automático de PR (spec 023)
+
+O workflow [`.github/workflows/pr-qa.yml`](../.github/workflows/pr-qa.yml) executa este QA em cada PR e publica **um** comentário com veredito e o estado de 10 dimensões. Ele **não** substitui a revisão humana, não aprova nem bloqueia merge e não altera o PR (a única escrita no GitHub é o comentário). Fluxo e decisões: [ARCHITECTURE.md §5](./ARCHITECTURE.md#5-configuração-e-ambiente) e o plano [023](../.plans/023-pr-qa-agent-plan.md).
+
+### 5.1 Quando roda
+
+- PR **aberto** ou que sai de rascunho para **pronto para revisão**, do próprio repositório. Rascunho não roda; PR de fork não roda e recebe um aviso curto.
+- **Reexecução manual** (não há reexecução a cada push): aba Actions → "PR QA" → "Run workflow" na branch padrão, informando `pr_number`. O GitHub só permite isso a quem tem permissão de escrita. O comentário existente é atualizado (com o commit avaliado e o horário), nunca duplicado.
+- O PR que cria o workflow não o executa: `pull_request_target` usa o workflow da branch base; use a reexecução manual depois do merge.
+
+### 5.2 O que é executado e como o veredito é calculado
+
+O job `checks` roda, no código do PR e sem secrets: `bun install --frozen-lockfile --ignore-scripts`, `bun run lint`, `bun run types:check`, `bun run test`, `bun run build`, `bun run test:e2e`, `bun run evals` e, **se a raiz tiver o script `test:integration`**, `bun run test:integration`.
+
+| Dimensão                                                           | Origem do estado                                                                                                                                                                                                    |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Funcionamento                                                      | install, lint, types, build e evals: qualquer falha reprova; comando que não rodou = não avaliada                                                                                                                   |
+| Testes unitários / E2E                                             | `bun run test` / `bun run test:e2e`: código de saída; não rodou = não avaliada, nunca aprovada                                                                                                                      |
+| Testes de integração                                               | `test:integration`; sem o script (hoje) = **não avaliada**, reportada como lacuna                                                                                                                                   |
+| Código, padrões, funcionalidade, guidelines, segurança, convenções | Varredura determinística do diff (segredos, `.env`, artefatos, workflows, dependências, Conventional Commits, texto dirigido ao agente) + avaliação do agente da Claude (somente leitura); vale o **pior** dos dois |
+
+Estados: aprovada, com ressalvas, reprovada, não aplicável, não avaliada (no comentário, em inglês). Achado **crítico** reprova a dimensão. Veredito geral: **Fail** se houver dimensão reprovada; **Pass with remarks** se houver ressalvas ou dimensões não avaliadas; **Pass** só se todas as aplicáveis estiverem aprovadas. Enquanto não existir suíte de integração, **Pass** pleno é inatingível (ressalva esperada, não reprova o PR). O comentário traz a seção "Not verified" com o que o QA não cobre.
+
+### 5.3 Configuração (sem valores no repositório)
+
+| Onde                    | Nome                      | Uso                                                                                 |
+| ----------------------- | ------------------------- | ----------------------------------------------------------------------------------- |
+| Secret do repositório   | `ANTHROPIC_API_KEY`       | Chave da API da Anthropic; só o job `qa-agent` a recebe (o código do PR nunca a vê) |
+| Variável do repositório | `PR_QA_MODEL` (opcional)  | Modelo da Claude Code CLI; padrão `sonnet`                                          |
+| Automático              | `GITHUB_TOKEN` do Actions | Escopo por job: `contents: read` e, onde comenta, `pull-requests: write`            |
+
+Não há variável nova para a API: `.env.example` não muda. A CLI do agente (`@anthropic-ai/claude-code`, versão fixa no workflow) é instalada dentro do job.
+
+### 5.4 Testes e limites conhecidos
+
+- A lógica determinística está em `packages/pr-qa` e é coberta por `bun run test` (Vitest, sem rede nem modelo); `bun run lint` e `bun run types:check` também a cobrem. O workflow é guardado por `workflow.spec.ts` (jobs, permissões, ausência de secrets no job que roda o PR).
+- Tempo máximo de 20 minutos (`checks` 14 + `qa-agent` 6); se algo falhar, estourar ou for cancelado, o PR recebe "QA not completed" **sem veredito**.
+- O código de um PR malicioso pode falsificar o resultado dos próprios testes; por isso o QA não substitui a revisão humana. Texto dirigido ao agente é tratado como dado e apontado na segurança (heurística, com falsos positivos possíveis).
+- Verificação real no GitHub (PR com teste quebrado e PR limpo): ver o plano, seção 9.
