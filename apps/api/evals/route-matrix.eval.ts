@@ -14,6 +14,11 @@ const ALLOWED_PUBLIC = [
   'POST /auth/signup',
   'POST /auth/login',
   'POST /webhooks/agents/:token',
+  // MCP server (spec 024): no client authentication in this version, by user
+  // decision. It is off unless MCP_ACCOUNT_EMAIL is set; GET and DELETE only answer 405.
+  'POST /mcp',
+  'GET /mcp',
+  'DELETE /mcp',
 ];
 
 const SAMPLE_ID = '00000000-0000-4000-8000-000000000000';

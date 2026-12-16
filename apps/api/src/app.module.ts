@@ -7,6 +7,7 @@ import { DatabaseModule } from './modules/database/database.module.js';
 import { CacheModule } from './modules/cache/cache.module.js';
 import { AgentsModule } from './modules/agents/agents.module.js';
 import { RagModule } from './modules/rag/rag.module.js';
+import { McpModule } from './modules/mcp/mcp.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -25,6 +26,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     CacheModule,
     AgentsModule,
     RagModule,
+    McpModule,
   ],
   controllers: [AppController],
   providers: [AppService],

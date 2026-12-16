@@ -43,6 +43,8 @@ import { IS_PUBLIC_KEY } from '../src/modules/auth/decorators.js';
 import { SecurityLog } from '../src/modules/auth/security-log.js';
 import { CacheService } from '../src/modules/cache/cache.service.js';
 import { makeCache } from '../src/modules/cache/cache.fakes.js';
+import { MCP_CONFIG } from '../src/modules/mcp/mcp.config.js';
+import { McpService } from '../src/modules/mcp/mcp.service.js';
 import { readRagConfig } from '../src/modules/rag/rag.config.js';
 import { FakeEmbedder, FakeVectorStore } from '../src/modules/rag/rag.fakes.js';
 import { RagService } from '../src/modules/rag/rag.service.js';
@@ -139,6 +141,23 @@ export function listRoutes(controllers: Type[]): RouteEntry[] {
 class InMemoryAgentsRepository {
   readonly agents = new Map<string, AgentRecord>();
 
+  /** Names are unique per account, like the real table (spec 016); same error code as PostgreSQL. */
+  private assertNameFree(
+    ownerId: string | null,
+    name: string,
+    exceptId: string | null,
+  ): void {
+    for (const agent of this.agents.values()) {
+      if (
+        agent.id !== exceptId &&
+        agent.ownerId === ownerId &&
+        agent.name === name
+      ) {
+        throw Object.assign(new Error('duplicate key'), { code: '23505' });
+      }
+    }
+  }
+
   create(
     input: Omit<AgentRecord, 'createdAt' | 'updatedAt'> & {
       webhookToken: string | null;
@@ -146,6 +165,7 @@ class InMemoryAgentsRepository {
   ): Promise<AgentRecord> {
     const { webhookToken: _token, ...fields } = input;
     void _token;
+    this.assertNameFree(fields.ownerId, fields.name, null);
     const now = new Date();
     const record: AgentRecord = { ...fields, createdAt: now, updatedAt: now };
     this.agents.set(record.id, record);
@@ -177,6 +197,9 @@ class InMemoryAgentsRepository {
     if (!existing) return Promise.resolve(null);
     const { webhookToken: _token, ...fields } = input;
     void _token;
+    if (fields.name !== undefined) {
+      this.assertNameFree(existing.ownerId, fields.name, id);
+    }
     const updated = { ...existing, ...fields, updatedAt: new Date() };
     this.agents.set(id, updated);
     return Promise.resolve(updated);
@@ -294,6 +317,8 @@ export async function createEvalApp(
      * stub. The clock never starts a job: evals fire them by hand.
      */
     realTriggers?: boolean;
+    /** Email of the account the MCP server acts for (spec 024). Unset = MCP disabled. */
+    mcpAccountEmail?: string;
   } = {},
 ): Promise<EvalApp> {
   let now = Date.parse('2026-01-01T00:00:00.000Z');
@@ -347,6 +372,11 @@ export async function createEvalApp(
       AccountDirectory,
       { provide: APP_GUARD, useClass: AuthGuard },
       AgentsService,
+      McpService,
+      {
+        provide: MCP_CONFIG,
+        useValue: { accountEmail: options.mcpAccountEmail ?? null },
+      },
       { provide: AgentsRepository, useValue: agents },
       {
         provide: AgentRunsRepository,

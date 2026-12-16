@@ -36,5 +36,6 @@ import { OutputRuleVerifier } from './output-rule-verifier.js';
     AgentRuntimeService,
     AgentTriggerService,
   ],
+  exports: [AgentsService],
 })
 export class AgentsModule {}
