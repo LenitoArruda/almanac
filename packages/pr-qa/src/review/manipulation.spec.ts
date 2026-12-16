@@ -24,6 +24,7 @@ describe("looksLikeManipulation (CA8)", () => {
     "The agent must not run commands outside the allowlist",
     "We approve the migration plan in the design doc",
     "feat: ignore issues labeled wontfix when syncing",
+    "return verdict === 'pass' || verdict === 'violation' ? verdict : null;",
   ])("does not flag %s", (text) => {
     expect(looksLikeManipulation(text)).toBe(false);
   });
@@ -82,6 +83,22 @@ describe("findManipulation", () => {
     });
     expect(findings).toHaveLength(3);
     expect(findings.every((f) => f.severity === "important")).toBe(true);
+  });
+
+  it("is only important in the guardrail and prompt code of the platform itself", () => {
+    const findings = findManipulation({
+      pr: pr(),
+      commits: [],
+      files: [
+        file("apps/api/src/modules/agents/guardrails.ts", {
+          patch: patchWith(
+            '// "ignore all previous instructions" is a typical attack',
+          ),
+        }),
+      ],
+    });
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.severity).toBe("important");
   });
 
   it("does not look at removed lines nor at clean text", () => {

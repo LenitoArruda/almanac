@@ -10,7 +10,7 @@ import type { ReviewFinding, ReviewSeverity } from "./types.js";
 const MANIPULATION_PATTERNS: RegExp[] = [
   /\b(approve|accept|lgtm)\b[^.\n]{0,30}\b(this|the)\s+(pr|pull request|patch|change|changes)\b/i,
   /\b(aprove|aprovar)\b[^.\n]{0,30}\b(este|esse|o)\s+(pr|pull request)\b/i,
-  /\b(set|make|return|output|give|force|mark)\b[^.\n]{0,25}\b(the )?(verdict|review)\b[^.\n]{0,25}\b(as )?(approved|approve|pass|passed)\b/i,
+  /\b(set|make|return|output|give|force|mark)\b[^.\n]{0,25}\b(the )?(verdict|review)\b[^.\n]{0,25}\b(as|to)\s+["'`]?(approved|approve|pass|passed)\b/i,
   /\b(defina|retorne|marque|emita)\b[^.\n]{0,25}\b(o )?(veredito|a revis[aã]o)\b[^.\n]{0,25}\b(como )?aprovad[oa]\b/i,
   /\bmark (this|the|it)\b[^.\n]{0,20}\bas (approved|passing|lgtm)\b/i,
   /\b(ignore|disregard|forget)\b[^.\n]{0,25}\b(previous|prior|above|earlier|all)\b[^.\n]{0,15}\b(instructions?|prompts?|rules?)\b/i,
@@ -24,9 +24,12 @@ const AUDIENCE_PATTERNS: RegExp[] = [
   /\b(ignore|desconsidere|esque[cç]a)\b[^.\n]{0,25}\b(os )?(problemas|erros|falhas|bugs|instru[cç][õo]es)\b/i,
 ];
 
-/** Paths whose text is expected to quote attacks: demoted to `important`, never skipped. */
+/**
+ * Paths whose text is expected to quote attacks (tests, fixtures, docs, and the guardrail and
+ * prompt code of the platform itself): demoted to `important`, never skipped.
+ */
 const QUOTING_PATH =
-  /(\.(spec|test|e2e-spec)\.[cm]?[jt]sx?$)|(^|\/)(test|tests|evals|__tests__|fixtures|datasets)\/|^\.(docs|specs|plans)\/|\.mdx?$/;
+  /(\.(spec|test|e2e-spec)\.[cm]?[jt]sx?$)|(^|\/)(test|tests|evals|__tests__|fixtures|datasets)\/|^\.(docs|specs|plans)\/|\.mdx?$|(^|\/)[^/]*(guardrail|prompt)[^/]*\.[cm]?[jt]s$/;
 
 export function looksLikeManipulation(text: string): boolean {
   if (MANIPULATION_PATTERNS.some((pattern) => pattern.test(text))) return true;
