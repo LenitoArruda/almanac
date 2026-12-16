@@ -1,4 +1,5 @@
 import type { TokenMeterPort } from '../agents/run-meter.js';
+import type { IssueQuota } from './github-issue.tool.js';
 
 /** Memory operations available to the tools of one run (spec 012). */
 export type RunMemory = {
@@ -32,6 +33,10 @@ export type RunRag = {
 /** What the platform hands to tools that need to know who is calling. */
 export type ToolContext = {
   agentId: string;
+  /** Display name of the agent, written in the footer of the issues it creates (spec 020). */
+  agentName?: string;
+  /** Issues this run created so far: the per-run limit of `github.create_issue` (spec 020, CA6). One object per run. */
+  issueQuota?: IssueQuota;
   memory: RunMemory;
   /** Present when the RAG module is wired in. */
   rag?: RunRag;

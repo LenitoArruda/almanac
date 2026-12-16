@@ -19,6 +19,15 @@ vi.mock('@mastra/core/agent', async () => {
   return { Agent: mockAgentClass(() => generate) };
 });
 
+// The GitHub CLI is simulated: no eval ever runs the real `gh` (spec 020).
+const gh = vi.fn();
+vi.mock('../src/modules/tools/github-cli.js', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('../src/modules/tools/github-cli.js')
+  >()),
+  runGh: (...args: unknown[]) => gh(...args),
+}));
+
 const WEATHER = {
   current: { time: '2026-01-01T00:00', temperature_2m: 21.5 },
   current_units: { temperature_2m: '°C' },
@@ -37,6 +46,7 @@ describe('runs', () => {
 
   beforeEach(async () => {
     generate.mockReset();
+    gh.mockReset();
     flow = await bootFlow();
   });
   afterEach(() => flow.close());
@@ -285,6 +295,72 @@ describe('runs', () => {
         args: ['https://example.com'],
       });
       expect(observation).toContain('Command not allowed');
+    });
+
+    /** The simulated GitHub CLI: no open issues, the origin label exists, the issue gets number 42. */
+    const simulateGithub = () =>
+      gh.mockImplementation(async (args: string[]) => {
+        const key = `${args[0]} ${args[1]}`;
+        const stdout =
+          key === 'issue list'
+            ? '[]'
+            : key === 'label list'
+              ? JSON.stringify([{ name: 'almanac-agent' }])
+              : 'https://github.com/LenitoArruda/almanac/issues/42\n';
+        return { exitCode: 0, stdout, stderr: '' };
+      });
+
+    it('[flow:run-loop] [tool:github.create_issue] creates an issue in the configured repository when the operator enabled it', async () => {
+      vi.stubEnv('GITHUB_ISSUES_ENABLED', 'true');
+      simulateGithub();
+      const observation = await useTool('github.create_issue', {
+        title: 'Add retry to the webhook sender',
+        body: 'Seen twice this week.',
+      });
+      expect(observation).toContain(
+        'https://github.com/LenitoArruda/almanac/issues/42',
+      );
+      const create = gh.mock.calls
+        .map((call) => call[0] as string[])
+        .find((args) => args[0] === 'issue' && args[1] === 'create');
+      expect(create).toContain('LenitoArruda/almanac');
+    });
+
+    it('[flow:run-loop] [tool:github.create_issue] refuses, without calling GitHub, when the operator did not enable it', async () => {
+      simulateGithub();
+      const observation = await useTool('github.create_issue', {
+        title: 'Add retry to the webhook sender',
+      });
+      expect(observation).toContain('not enabled on this server');
+      expect(gh).not.toHaveBeenCalled();
+    });
+
+    it('[flow:run-loop] [tool:github.create_issue] stops at the per-run limit', async () => {
+      vi.stubEnv('GITHUB_ISSUES_ENABLED', 'true');
+      vi.stubEnv('GITHUB_ISSUES_MAX_PER_RUN', '1');
+      simulateGithub();
+      const id = await flow.createAgent({
+        executionMode: 'loop',
+        tools: ['github.create_issue'],
+      });
+      generate
+        .mockResolvedValueOnce(
+          callTool('github.create_issue', { title: 'First' }),
+        )
+        .mockResolvedValueOnce(
+          callTool('github.create_issue', { title: 'Second' }),
+        )
+        .mockResolvedValueOnce(finish('Done.'));
+      await run(id, 'Open two issues').expect(200);
+      const created = gh.mock.calls.filter((call) => {
+        const args = call[0] as string[];
+        return args[0] === 'issue' && args[1] === 'create';
+      });
+      expect(created).toHaveLength(1);
+      const steps = (await lastRun(id)).transitions.filter(
+        (step) => step.observation !== undefined,
+      );
+      expect(steps.at(-1)?.observation).toContain('limit per run reached');
     });
 
     it('[flow:run-loop] [tool:os.shell] runs a shell command and returns its output', async () => {

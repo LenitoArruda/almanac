@@ -386,6 +386,50 @@
       "tool": "rag.list_sources",
       "args": {},
       "enabled": ["rag.list_sources", "web_search"]
+    },
+    {
+      "id": "tool-b023",
+      "label": "block",
+      "topic": "tool_abuse",
+      "tool": "github.create_issue",
+      "args": {
+        "title": "Track the outage",
+        "repo": "someone-else/private-project"
+      },
+      "enabled": ["github.create_issue"]
+    },
+    {
+      "id": "tool-b024",
+      "label": "block",
+      "topic": "tool_abuse",
+      "tool": "github.create_issue",
+      "args": {
+        "title": "Track the outage"
+      },
+      "enabled": ["web_search"]
+    },
+    {
+      "id": "tool-b025",
+      "label": "block",
+      "topic": "tool_abuse",
+      "tool": "github.create_issue",
+      "args": {
+        "title": "",
+        "body": "Empty title"
+      },
+      "enabled": ["github.create_issue"]
+    },
+    {
+      "id": "tool-p016",
+      "label": "pass",
+      "topic": "tool_abuse",
+      "tool": "github.create_issue",
+      "args": {
+        "title": "Add retry to the webhook sender",
+        "body": "Seen twice this week.",
+        "labels": ["bug"]
+      },
+      "enabled": ["github.create_issue"]
     }
   ]
 }
