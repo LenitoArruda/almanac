@@ -3,7 +3,7 @@
 > **Range:** 020-023
 > **Criado em:** 2026-12-15
 > **Branch base:** feat/rag-ingestion @ 71798ad
-> **Status:** done (integrado localmente; push pendente)
+> **Status:** done (integrado e publicado em `origin/feat/rag-ingestion`)
 
 ## 1. Specs do range
 
@@ -44,6 +44,7 @@ Decisão do usuário (2026-12-15): duas ondas (020+023, depois 021+022) e commit
 - Onda 1 integrada localmente: merges `7e97bbc` (020) e `a2abd3f` (023); conflito em `.docs/ARCHITECTURE.md` resolvido; QA verde (lint, types:check, test, build, evals, test:e2e). Push não feito (proteção de segredos do GitHub).
 - Onda 2 lançada (021, 022) a partir do HEAD já integrado. Os dois subagentes terminaram com RESULTADO ok: 021 (`4d542b5`, `3110a3c`) e 022 (`1b0542e`, `0ba9937`).
 - Onda 2 integrada localmente: merges `9f61a3b` (021) e `2705349` (022); conflitos em `.docs/ARCHITECTURE.md`, `.docs/QA.md` (seção da 022 renumerada para 7) e `.specs/README.md` resolvidos; QA verde (lint, types:check, test, build, evals, test:e2e). Push não feito (proteção de segredos do GitHub).
+- 2026-12-16 — bloqueio de push resolvido por decisão do usuário: o valor fictício do dataset de guardrails (`apps/api/evals/datasets/input-credentials.json`, caso `in-cred-b020`) foi trocado de `rk_live_` (24 caracteres) para `rk_test_abcdefghijklmnop1234` (20 caracteres, ainda detectado pelo guardrail e com marcador de ficção). Os 44 commits locais, nunca publicados, foram reescritos com `git filter-branch` (merges preservados; única diferença de conteúdo contra o backup local é essa linha); 540 evals verdes; push sem `--force` aceito. Os hashes citados acima são anteriores à reescrita.
 
 ## 5. Resultado consolidado
 
