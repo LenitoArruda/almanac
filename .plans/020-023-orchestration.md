@@ -23,7 +23,7 @@ Estados: `pendente | executando | mesclada | bloqueada | falhou | pulada`.
 | 1    | 020, 023 | —          | —            | —          |
 | 2    | 021, 022 | —          | —            | —          |
 
-Decisão do usuário (2026-12-15): duas ondas (020+023, depois 021+022), commit dos docs antes de lançar e push de `feat/rag-ingestion` ao fim de cada onda. Nenhuma spec declara `Depende de:`; todas são implementáveis de forma independente, e a verificação ponta a ponta da 021 depende da 022 e da 023.
+Decisão do usuário (2026-12-15): duas ondas (020+023, depois 021+022) e commit dos docs antes de lançar. O push por onda foi pedido, mas a proteção de segredos do GitHub recusou o push de `feat/rag-ingestion` (valor com formato de chave Stripe live no dataset da spec 019, commit `68fe49e`); por decisão do usuário a orquestração segue **só local, sem push** até o segredo ser resolvido. Nenhuma spec declara `Depende de:`; todas são implementáveis de forma independente, e a verificação ponta a ponta da 021 depende da 022 e da 023.
 
 ## 3. Grafo de dependências
 
@@ -37,6 +37,7 @@ Decisão do usuário (2026-12-15): duas ondas (020+023, depois 021+022), commit 
 ## 4. Log de progresso
 
 - 21:38 — docs das specs 020-023 commitados (`71798ad`); árvore limpa.
+- 21:41 — arquivo de orquestração commitado (`0d7a8ba`); push recusado pela proteção de segredos do GitHub (GH013, `68fe49e`); usuário escolheu seguir só local.
 
 ## 5. Resultado consolidado
 
