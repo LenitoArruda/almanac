@@ -2,12 +2,13 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+// Git may check the file out with CRLF on Windows; the assertions below assume LF.
 const workflow = readFileSync(
   fileURLToPath(
     new URL("../../../.github/workflows/pr-qa.yml", import.meta.url),
   ),
   "utf8",
-);
+).replace(/\r\n/g, "\n");
 
 /** Splits the `jobs:` section into one text per job (two-space indented keys). */
 function jobs(): Record<string, string> {
