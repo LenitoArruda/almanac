@@ -34,7 +34,10 @@ export default [
       "**/next-env.d.ts",
     ],
   },
-  ...scopeConfigs(baseConfig, ["apps/api/**/*.{js,mjs,cjs,ts,tsx}"]),
+  ...scopeConfigs(baseConfig, [
+    "apps/api/**/*.{js,mjs,cjs,ts,tsx}",
+    "packages/pr-qa/**/*.{js,mjs,cjs,ts,tsx}",
+  ]),
   ...scopeConfigs(reactInternalConfig, [
     "apps/web/**/*.{js,mjs,cjs,ts,tsx}",
     "packages/ui/**/*.{js,mjs,cjs,ts,tsx}",
