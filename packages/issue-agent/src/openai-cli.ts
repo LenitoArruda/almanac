@@ -128,7 +128,7 @@ export async function callModel(options: CallModelOptions): Promise<string> {
       buildCliArgs(options.model, options.system, options.user),
       {
         env: cliEnvironment(options.env),
-        timeoutMs: options.timeoutMs ?? 120_000,
+        timeoutMs: options.timeoutMs ?? 100_000,
         maxOutputBytes: MAX_OUTPUT_BYTES,
       },
     );

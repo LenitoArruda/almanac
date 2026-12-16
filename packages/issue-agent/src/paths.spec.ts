@@ -7,6 +7,8 @@ describe("checkRepoPath", () => {
     "README.md",
     ".docs/QA.md",
     "apps/web/src/env.d.ts",
+    "apps/api/src/modules/agents/secrets.ts",
+    "apps/api/src/modules/agents/credentials.spec.ts",
   ])("accepts %s", (path) => {
     expect(checkRepoPath(path)).toEqual({ ok: true, path });
   });

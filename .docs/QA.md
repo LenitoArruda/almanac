@@ -184,7 +184,7 @@ O workflow [`.github/workflows/issue-agent.yml`](../.github/workflows/issue-agen
 | Contexto de cada chamada ao modelo   | 60000 caracteres (e 120000 bytes)           | `ISSUE_AGENT_MAX_CONTEXT_CHARS` |
 | Tempo total da execução              | 10 min (`gate` 2, `propose` 5, `respond` 3) | fixo no workflow                |
 
-Valor ausente, inválido ou zero vale o padrão. **Proibidos** (a proposta inteira é recusada e vira um comentário): `.github/`, `.git/`, `.env*`, arquivos de segredo (`*.pem`, `*.key`, `id_rsa*`, `credentials*`, `secrets*`), `package.json` de qualquer workspace, lockfiles, `.npmrc`, `lefthook.yml`, `.agents/`, `.claude/`, `.opencode/` e `AGENTS.md`/`CLAUDE.md`; também caminhos absolutos, com `..` ou `\`, links simbólicos e conteúdo com formato de credencial.
+Valor ausente, inválido ou zero vale o padrão. **Proibidos** (a proposta inteira é recusada e vira um comentário): `.github/`, `.git/`, `.env*`, arquivos de segredo (`*.pem`, `*.key`, `id_rsa*` e arquivos de dados `secrets.*`/`credentials.*` como json, yaml, toml e txt), `package.json` de qualquer workspace, lockfiles, `.npmrc`, `lefthook.yml`, `.agents/`, `.claude/`, `.opencode/` e `AGENTS.md`/`CLAUDE.md`; também caminhos absolutos, com `..` ou `\`, links simbólicos e conteúdo com formato de credencial.
 
 ### 6.3 Configuração (sem valores no repositório)
 

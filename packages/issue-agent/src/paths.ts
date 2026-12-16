@@ -44,9 +44,31 @@ function isSecretFileName(name: string): boolean {
     name.endsWith(".pfx") ||
     name.startsWith("id_rsa") ||
     name.startsWith("id_ed25519") ||
-    name.startsWith("credentials") ||
-    name.startsWith("secrets")
+    isSecretDataFile(name)
   );
+}
+
+/** `secrets.json`, `credentials.yaml`...: data files only, so source code such as `secrets.ts` stays editable. */
+const SECRET_DATA_EXTENSIONS = new Set([
+  "",
+  "json",
+  "yaml",
+  "yml",
+  "toml",
+  "ini",
+  "txt",
+  "env",
+  "properties",
+  "cfg",
+  "conf",
+]);
+
+function isSecretDataFile(name: string): boolean {
+  const dot = name.indexOf(".");
+  const stem = dot < 0 ? name : name.slice(0, dot);
+  if (stem !== "secrets" && stem !== "credentials") return false;
+  const extension = dot < 0 ? "" : name.slice(name.lastIndexOf(".") + 1);
+  return SECRET_DATA_EXTENSIONS.has(extension);
 }
 
 export function checkRepoPath(raw: string): PathCheck {
