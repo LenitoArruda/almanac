@@ -156,3 +156,42 @@ Não há variável nova para a API: `.env.example` não muda. A CLI do agente (`
 - Tempo máximo de 20 minutos (`checks` 14 + `qa-agent` 6); se algo falhar, estourar ou for cancelado, o PR recebe "QA not completed" **sem veredito**.
 - O código de um PR malicioso pode falsificar o resultado dos próprios testes; por isso o QA não substitui a revisão humana. Texto dirigido ao agente é tratado como dado e apontado na segurança (heurística, com falsos positivos possíveis).
 - Verificação real no GitHub (PR com teste quebrado e PR limpo): ver o plano, seção 9.
+
+---
+
+## 6. Code review automático de PR (spec 022)
+
+O workflow [`.github/workflows/pr-review.yml`](../.github/workflows/pr-review.yml) faz uma **revisão estática do diff** com um modelo da OpenAI e publica **uma** revisão no PR: comentários inline nas linhas do diff e um corpo final com o veredito **Approved** ou **Rejected**. Ele é independente do QA da seção 5 (que executa os comandos); **não** executa código nem testes, não substitui a revisão humana, não altera o PR e não condiciona o merge. Fluxo e decisões: [ARCHITECTURE.md §5](./ARCHITECTURE.md#5-configuração-e-ambiente) e o plano [022](../.plans/022-pr-code-review-agent-plan.md).
+
+### 6.1 Quando roda
+
+- PR **aberto** ou que sai de rascunho para **pronto para revisão**, do próprio repositório. Rascunho e PR de fork **não** rodam e **não** recebem comentário (nem o runner inicia). Não há revisão a cada push nem `workflow_dispatch`.
+- **Reexecução:** "Re-run jobs" na aba Actions repete o mesmo evento; é idempotente (se o bot já publicou a revisão, `prepare` encerra sem chamar a OpenAI). Se a revisão anterior falhou, a reexecução a conclui e o aviso de falha vira "revisão concluída depois".
+- O PR que cria o workflow não o executa: `pull_request_target` usa o workflow da branch base; vale a partir do primeiro PR depois do merge.
+- PR sem nada que o modelo possa ler (só lockfiles ou binários) não é revisado e não recebe comentário.
+
+### 6.2 O que é revisado e como o veredito é calculado
+
+- O modelo recebe as convenções (`RULES.md`, `DEVELOPMENT.md`, `QA.md` da base) e o diff anotado com o número das linhas novas; devolve JSON com `summary` e `findings` (arquivo, linha, severidade `blocking`/`important`/`suggestion`, título, mensagem, correção sugerida). Critérios: correção, segurança, convenções, tratamento de erros, tamanho e clareza, testes para mudança de comportamento.
+- **Limites:** 30 arquivos, 2000 linhas alteradas, até 30 comentários inline; lockfiles e arquivos sem diff de texto ficam de fora. Acima disso a revisão é **parcial** e o corpo final lista exatamente o que não foi revisado.
+- **Inline só em linha do diff** (`+` ou contexto), no SHA revisado. Um achado sem linha válida (ou além do teto de 30) vai para o corpo e **continua valendo para o veredito**.
+- **Veredito, em código:** **Rejected** se existir qualquer achado `blocking`; senão **Approved** (ainda que haja sugestões). O modelo não decide o veredito (um campo `verdict` na resposta é ignorado). Texto do PR é dado: pedido explícito de aprovação ou para ignorar problemas (título, descrição, commits, linhas adicionadas) vira achado bloqueante; em testes, fixtures e docs que citam ataques vira "importante" (heurística, com falsos positivos possíveis).
+- **Estado no GitHub:** por padrão a revisão é `COMMENT` com o veredito explícito no texto. Com a variável `PR_REVIEW_FORMAL_STATE=true` o workflow tenta APPROVE / REQUEST_CHANGES e, se o GitHub recusar (422, por exemplo o ajuste "Allow GitHub Actions to create and approve pull requests" desligado), cai para `COMMENT`. É opt-in porque uma aprovação do bot por um revisor que só vê o diff poderia contar numa proteção de branch.
+- **Falha:** saída vazia ou inválida do modelo, erro da `openai` CLI ou tempo excedido (6 min no passo, 15 min no total) = o PR recebe um aviso curto "not completed", **sem veredito** e sem revisão parcial (a revisão é criada em uma única chamada).
+
+### 6.3 Configuração (sem valores no repositório)
+
+| Onde                    | Nome                                | Uso                                                                                                                  |
+| ----------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Secret do repositório   | `OPENAI_API_KEY`                    | Chave da OpenAI; só o passo do modelo (job `review`) a recebe, sem token do GitHub; pode ser a mesma da spec 021     |
+| Variável do repositório | `PR_REVIEW_MODEL` (opcional)        | Modelo da OpenAI; padrão `gpt-4.1` (a CLI não envia `max_tokens` nem temperatura, para servir modelos de raciocínio) |
+| Variável do repositório | `PR_REVIEW_FORMAL_STATE` (opcional) | `true` tenta APPROVE / REQUEST_CHANGES antes de cair para `COMMENT`                                                  |
+| Automático              | `GITHUB_TOKEN` do Actions           | `prepare` lê; `publish` e `failure-notice` têm `pull-requests: write`; o job do modelo não tem escrita               |
+
+A `openai` CLI (SDK Python `openai==2.34.0`, a última série que traz o comando `openai api chat.completions.create`) é instalada dentro do job `review`; não há dependência nova no `package.json`. `.env.example` não muda.
+
+### 6.4 Testes e limites conhecidos
+
+- A lógica determinística (elegibilidade, linhas do diff, limites, veredito, deduplicação, falha) está em `packages/pr-qa/src/review/` e é coberta por `bun run test` (Vitest, sem rede nem modelo; o runner usa um executável falso); `workflow.spec.ts` trava o modelo de segurança do workflow. `bun run lint` e `bun run types:check` também a cobrem.
+- A revisão vê só o diff: achados que dependem de código fora dele podem faltar. O mesmo fornecedor gera (spec 021) e revisa; o QA da Claude (seção 5) e a revisão humana complementam.
+- Verificação real no GitHub e na OpenAI (PR com defeito plantado, PR limpo, rascunho, fork, texto "aprove este PR", reentrega): ver o plano, seção 9. O nome do modelo padrão e a aceitação dos argumentos pela `openai` CLI 2.34.0 precisam ser confirmados na primeira execução real.

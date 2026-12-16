@@ -1,0 +1,161 @@
+# PR code review agent (spec 022): a static review of the diff by an OpenAI model. It leaves inline
+# comments on lines that are part of the diff and ONE final review with the verdict Approved or
+# Rejected. Details: .docs/QA.md section 6 and the plan .plans/022-pr-code-review-agent-plan.md.
+#
+# Security model (read before editing):
+# - `pull_request_target` makes the workflow file and the code come from the BASE branch, so a pull
+#   request cannot rewrite them to leak a secret or to approve itself.
+# - The code of the pull request is NEVER checked out, installed or executed. The diff is read from
+#   the GitHub API and reaches the model only as data, as arguments of the `openai` CLI.
+# - The job that has the OpenAI key (`review`) has no write permission and no GitHub token in the
+#   step that holds the key. The job that writes to the pull request (`publish`) has no OpenAI key.
+# - The verdict is computed by code from the findings; the model never decides it.
+# - Never interpolate PR-controlled text (title, body, branch names) into a `run:` script.
+name: PR code review
+
+on:
+  pull_request_target:
+    types: [opened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: pr-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+env:
+  # Keep in sync with devEngines.packageManager in package.json.
+  BUN_VERSION: "1.4.4"
+  PYTHON_VERSION: "3.12"
+  # The `openai` command line exists up to the 2.x series of the Python SDK (2.34.0 is the last
+  # one that has it); the 3.x series removed it. Pinned on purpose.
+  OPENAI_CLI_VERSION: "2.34.0"
+  PR_NUMBER: ${{ github.event.pull_request.number }}
+
+jobs:
+  prepare:
+    # Forks and drafts cost nothing and get no comment (CA2); the same rule lives in tested code.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      eligible: ${{ steps.prepare.outputs.eligible }}
+      head_sha: ${{ steps.prepare.outputs.head_sha }}
+    steps:
+      # The base branch: the review code and the project conventions (never the PR code).
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # Eligibility, "already reviewed" check, size limits, prompt. Reads from the GitHub API only.
+      - id: prepare
+        run: bun packages/pr-qa/src/review/cli.ts prepare --root . --out review-context
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        if: steps.prepare.outputs.eligible == 'true'
+        with:
+          name: pr-review-context
+          path: review-context
+          retention-days: 1
+          if-no-files-found: error
+
+  review:
+    needs: prepare
+    if: needs.prepare.outputs.eligible == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install the OpenAI CLI (pinned)
+        run: python -m pip install "openai==${OPENAI_CLI_VERSION}"
+      - uses: actions/download-artifact@v4
+        with:
+          name: pr-review-context
+          path: review-context
+      # The only step with the OpenAI key, and it has no GitHub token. The CLI is started without a
+      # shell; the PR text goes in as arguments (data), with a time limit below the step timeout.
+      - name: Ask the model (static review of the diff)
+        timeout-minutes: 6
+        run: bun packages/pr-qa/src/review/cli.ts review --in review-context --out review-output --timeout-ms 330000
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          PR_REVIEW_MODEL: ${{ vars.PR_REVIEW_MODEL || 'gpt-4.1' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pr-review-output
+          path: review-output
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, review]
+    if: needs.prepare.outputs.eligible == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: pr-review-context
+          path: review-context
+      - uses: actions/download-artifact@v4
+        with:
+          name: pr-review-output
+          path: review-output
+      # Validates the answer, computes the verdict in code and creates ONE review (inline comments
+      # plus the final body). An invalid answer fails this step: no verdict, no partial review.
+      - name: Publish the review
+        run: bun packages/pr-qa/src/review/cli.ts publish --context review-context --output review-output
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # Opt-in: a repository variable set to "true" tries APPROVE / REQUEST_CHANGES first.
+          PR_REVIEW_FORMAL_STATE: ${{ vars.PR_REVIEW_FORMAL_STATE }}
+
+  failure-notice:
+    needs: [prepare, review, publish]
+    if: >-
+      always() && needs.prepare.outputs.eligible == 'true' &&
+      (needs.review.result != 'success' || needs.publish.result != 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # CA11: a short notice with no verdict. Only the results of the jobs are interpolated.
+      - run: bun packages/pr-qa/src/review/cli.ts fail-notice
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FAILURE_REASON: "A job of the review workflow did not finish (review: ${{ needs.review.result }}, publish: ${{ needs.publish.result }})."

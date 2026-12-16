@@ -8,6 +8,39 @@ import type { CommentClient, IssueComment } from "./upsert.js";
 
 type FetchFn = typeof fetch;
 
+/** A failed GitHub API call; `status` lets callers tell a validation error (422) from the rest. */
+export class GitHubApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "GitHubApiError";
+  }
+}
+
+export interface PullReview {
+  id: number;
+  body: string;
+  authorLogin: string;
+  state: string;
+}
+
+export interface PullReviewComment {
+  id: number;
+  body: string;
+  htmlUrl: string;
+  path: string;
+}
+
+/** A review is created with all of its inline comments in one atomic call. */
+export interface NewPullReview {
+  commitId: string;
+  body: string;
+  event: "COMMENT" | "APPROVE" | "REQUEST_CHANGES";
+  comments: { path: string; line: number; side: "RIGHT"; body: string }[];
+}
+
 interface RawRecord {
   [key: string]: unknown;
 }
@@ -53,8 +86,9 @@ export class GitHubClient implements CommentClient {
       },
     );
     if (!response.ok) {
-      throw new Error(
+      throw new GitHubApiError(
         `GitHub API ${method} ${path} failed with status ${response.status}`,
+        response.status,
       );
     }
     return response.status === 204 ? null : await response.json();
@@ -118,6 +152,57 @@ export class GitHubClient implements CommentClient {
     } catch {
       return null;
     }
+  }
+
+  async listReviews(number: number): Promise<PullReview[]> {
+    return (await this.paginate(`/pulls/${number}/reviews`)).map((raw) => ({
+      id: num(raw["id"]),
+      body: str(raw["body"]),
+      authorLogin: str(rec(raw["user"])["login"]),
+      state: str(raw["state"]),
+    }));
+  }
+
+  async createReview(
+    number: number,
+    review: NewPullReview,
+  ): Promise<PullReview> {
+    const raw = rec(
+      await this.request("POST", `/pulls/${number}/reviews`, {
+        commit_id: review.commitId,
+        body: review.body,
+        event: review.event,
+        comments: review.comments,
+      }),
+    );
+    return {
+      id: num(raw["id"]),
+      body: str(raw["body"]),
+      authorLogin: str(rec(raw["user"])["login"]),
+      state: str(raw["state"]),
+    };
+  }
+
+  async listReviewComments(
+    number: number,
+    reviewId: number,
+  ): Promise<PullReviewComment[]> {
+    return (
+      await this.paginate(`/pulls/${number}/reviews/${reviewId}/comments`)
+    ).map((raw) => ({
+      id: num(raw["id"]),
+      body: str(raw["body"]),
+      htmlUrl: str(raw["html_url"]),
+      path: str(raw["path"]),
+    }));
+  }
+
+  async updateReviewBody(
+    number: number,
+    reviewId: number,
+    body: string,
+  ): Promise<void> {
+    await this.request("PUT", `/pulls/${number}/reviews/${reviewId}`, { body });
   }
 
   async listComments(number: number): Promise<IssueComment[]> {
