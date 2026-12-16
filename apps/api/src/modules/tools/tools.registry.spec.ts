@@ -4,6 +4,7 @@ import {
   executeTool,
   isKnownToolId,
   listTools,
+  validateToolCall,
 } from './tools.registry.js';
 import type { ToolContext } from './tool-context.js';
 
@@ -22,6 +23,7 @@ describe('tools registry', () => {
       'memory.soft.save',
       'rag.search',
       'rag.list_sources',
+      'github.create_issue',
     ]);
     expect(tools[0]?.parameters.map((p) => [p.name, p.type])).toEqual([
       ['latitude', 'number'],
@@ -56,6 +58,42 @@ describe('tools registry', () => {
     expect(memory[3]?.description).toMatch(/current run only/);
     expect(memory[0]?.parameters.map((p) => p.name)).toEqual(['key', 'value']);
     expect(memory[1]?.parameters.map((p) => p.name)).toEqual(['key']);
+  });
+
+  it('lists github.create_issue with its parameters and warns that it publishes content (spec 020, CA10)', () => {
+    const tool = listTools().find((t) => t.id === 'github.create_issue');
+    expect(tool?.parameters.map((p) => p.name)).toEqual([
+      'title',
+      'body',
+      'labels',
+    ]);
+    expect(tool?.parameters.every((p) => p.description.length > 0)).toBe(true);
+    expect(tool?.description).toMatch(/shared place/);
+    expect(tool?.description).toMatch(/trigger other agents/);
+    expect(tool?.parameters.map((p) => p.name)).not.toContain('repo');
+  });
+
+  it('only runs github.create_issue when enabled on the agent, and refuses unknown fields (spec 020, CA3, CA10)', async () => {
+    expect(
+      validateToolCall([], 'github.create_issue', { title: 'x' }),
+    ).toMatchObject({ ok: false });
+    expect(
+      validateToolCall(['github.create_issue'], 'github.create_issue', {
+        title: 'x',
+        repo: 'other/repo',
+      }),
+    ).toMatchObject({ ok: false });
+    expect(
+      validateToolCall(['github.create_issue'], 'github.create_issue', {
+        title: 'x',
+      }),
+    ).toMatchObject({ ok: true });
+    // Outside a run (no quota) it refuses even when enabled.
+    await expect(
+      executeTool(['github.create_issue'], 'github.create_issue', {
+        title: 'x',
+      }),
+    ).rejects.toThrow(/inside an agent run/);
   });
 
   describe('memory tools', () => {

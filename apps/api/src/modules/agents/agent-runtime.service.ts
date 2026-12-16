@@ -17,6 +17,7 @@ import {
   executeTool,
   validateToolCall,
 } from '../tools/tools.registry.js';
+import { createIssueQuota } from '../tools/github-issue.tool.js';
 import { AgentsRepository } from './agents.repository.js';
 import {
   AgentRunsRepository,
@@ -834,6 +835,8 @@ export class AgentRuntimeService {
     const model = this.buildAgent(agent);
     // Notes live only in this run's handle and are dropped when it ends (spec 012).
     const runMemory = this.memoryService.forRun(agent.id);
+    // Issues this run creates are counted here, once per run (spec 020, CA6).
+    const issueQuota = createIssueQuota();
     // With rag.* enabled the agent may only search the RAG (spec 013).
     const activeTools = effectiveToolIds(agent.tools);
     // Cache layer that answered the last rag.search of this run (spec 014).
@@ -942,6 +945,8 @@ export class AgentRuntimeService {
       act: (tool, args) =>
         executeTool(activeTools, tool, args, {
           agentId: agent.id,
+          agentName: agent.name,
+          issueQuota,
           memory: runMemory,
           ...(rag ? { rag } : {}),
           tokens: meter,

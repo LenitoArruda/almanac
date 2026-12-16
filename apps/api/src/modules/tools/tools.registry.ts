@@ -2,6 +2,10 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { runCommand, runCommandInputSchema } from './command.tool.js';
 import {
+  githubCreateIssue,
+  githubCreateIssueInputSchema,
+} from './github-issue.tool.js';
+import {
   memoryForget,
   memoryKeyInputSchema,
   memoryRecall,
@@ -144,6 +148,14 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
       'List RAG sources ingested (metadata only: id, title, kind, chunkCount).',
     inputSchema: ragListSourcesInputSchema,
     execute: ragListSources as ToolDefinition['execute'],
+  },
+  {
+    id: 'github.create_issue',
+    name: 'github.create_issue',
+    description:
+      'Creates an issue in the one GitHub repository the operator configured (you cannot choose another) and returns its number, URL and title. It publishes content in a shared place and every new issue may trigger other agents, so use it sparingly: the operator caps the issues per run, and a title that matches an open issue returns that issue (created: false) instead of a new one. Labels must already exist. Never put secrets in the text.',
+    inputSchema: githubCreateIssueInputSchema,
+    execute: githubCreateIssue as ToolDefinition['execute'],
   },
 ];
 
