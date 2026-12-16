@@ -364,6 +364,10 @@ describe('githubCreateIssue', () => {
 
     it.each([
       [
+        'the real gh 2.31 output with an invalid token',
+        'HTTP 401: Requires authentication (https://api.github.com/graphql)\nTry authenticating with:  gh auth login',
+      ],
+      [
         'not logged in',
         'You are not logged into any GitHub hosts. To log in, run: gh auth login',
       ],
