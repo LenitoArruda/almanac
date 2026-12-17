@@ -3,7 +3,7 @@
 > **Range:** 026-029
 > **Criado em:** 2026-12-17
 > **Branch base:** feat/rag-ingestion
-> **Status:** running
+> **Status:** done (integração local; push pendente)
 
 ## 1. Specs do range
 
@@ -43,3 +43,7 @@
 - Push da onda 1 **bloqueado**: o remoto recusa o usuário local (403). Nada foi enviado; segue local.
 - [027] concluído: RESULTADO ok, commits `2429598`..`d23ba55`; mesclado em `90d4059`. Ativos 100% procedurais (nada baixado; subagente em segundo plano não pode baixar arquivos), `three@0.187.0`. QA da onda 2 verde: lint, types, build, test (api 836, web 271), e2e 7/7, evals com as mesmas 3 falhas pré-existentes. Não verificado: 60 fps (CA11) em hardware real; WebGL ausente real; webhook/cron/encadeamento com modelo real.
 - Onda 3 lançada: 028 e 029 em paralelo, worktrees `almanac-spec-028` e `almanac-spec-029`.
+- [028] concluído: RESULTADO ok, commit `c7da447`; mesclado em `d637f2e`. [029] concluído: RESULTADO ok, commits `f69f574` e `7ed0c36`; mesclado em `27e5a98`.
+- Conflitos do merge 028+029 (previstos): ARCHITECTURE, BUSINESS, QA e README (aditivos, resolvidos mantendo os dois lados; no README, 028 done e 029 done) e dois imports em `office-canvas.tsx` e `office-page.tsx` (união; o `useNow` foi removido pela 028). Nenhum conflito semântico.
+- QA final da onda 3 (após o merge): lint, types, build verdes; test: api 842, web 327, pr-qa 240, issue-agent 178; e2e 7/7; evals 574 com as mesmas 3 falhas pré-existentes; `WebGLRenderer` ausente do bundle principal.
+- Push: não realizado (403 no remoto). Nenhuma das 4 ondas foi enviada.
