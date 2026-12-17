@@ -6,6 +6,8 @@ import {
 import type { AccountPrincipal } from './auth.types.js';
 
 export const IS_PUBLIC_KEY = 'auth:isPublic';
+export const SESSION_ONLY_KEY = 'auth:sessionOnly';
+export const API_KEY_ONLY_KEY = 'auth:apiKeyOnly';
 export const SKIP_ORIGIN_CHECK_KEY = 'auth:skipOriginCheck';
 
 /** The route needs no session. Only create account, login and the webhook use it. */
@@ -27,3 +29,9 @@ export const CurrentAccount = createParamDecorator(
     return request.account;
   },
 );
+
+/** Only a browser session may call it; an API key gets 403 (spec 025, CA10). */
+export const SessionOnly = () => SetMetadata(SESSION_ONLY_KEY, true);
+
+/** Only an API key (Bearer) may call it; a session cookie gets 401 (spec 025, CA16). */
+export const ApiKeyOnly = () => SetMetadata(API_KEY_ONLY_KEY, true);

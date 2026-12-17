@@ -1,6 +1,11 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createEvalApp, signUpAndLogin, type EvalApp } from './harness.js';
+import {
+  createApiKey,
+  createEvalApp,
+  signUpAndLogin,
+  type EvalApp,
+} from './harness.js';
 import { as, type Account, type AgentView } from './flow-helpers.js';
 
 // Spec 024: the MCP server lists, creates and updates agents through the same
@@ -17,11 +22,15 @@ type ToolResult = {
 };
 
 let nextId = 1;
-function rpc(env: EvalApp, method: string, params?: object) {
-  return request(env.http())
+// The key every call uses unless a test passes another (spec 025).
+let defaultKey = '';
+function rpc(env: EvalApp, method: string, params?: object, key?: string) {
+  const call = request(env.http())
     .post('/mcp')
     .set(HEADERS)
     .send({ jsonrpc: '2.0', id: nextId++, method, params });
+  const bearer = key ?? defaultKey;
+  return bearer ? call.set('Authorization', `Bearer ${bearer}`) : call;
 }
 
 async function call(
@@ -44,9 +53,10 @@ describe('MCP agents', () => {
   let api: ReturnType<typeof as>;
 
   beforeAll(async () => {
-    env = await createEvalApp({ mcpAccountEmail: EMAIL });
+    env = await createEvalApp();
     owner = await signUpAndLogin(env, EMAIL);
     api = as(env, owner);
+    defaultKey = (await createApiKey(env, owner, 'mcp client')).key;
   });
   afterAll(() => env.close());
 
@@ -293,40 +303,80 @@ describe('MCP agents', () => {
     expect(parse<unknown[]>(result).length).toBeGreaterThanOrEqual(200);
   });
 
-  it('[flow:mcp-agents] answers 405 to GET and DELETE', async () => {
-    await request(env.http()).get('/mcp').expect(405);
-    await request(env.http()).delete('/mcp').expect(405);
+  it('[flow:mcp-agents] answers 405 to GET and DELETE with a key', async () => {
+    const auth = { Authorization: `Bearer ${defaultKey}` };
+    await request(env.http()).get('/mcp').set(auth).expect(405);
+    await request(env.http()).delete('/mcp').set(auth).expect(405);
   });
 
-  it('[flow:mcp-agents] refuses a browser request from another Origin', async () => {
-    await rpc(env, 'tools/list')
+  it('[flow:mcp-agents] still refuses a keyless browser request from another Origin', async () => {
+    // A Bearer request has no browser origin to verify (spec 025, CA14); without
+    // the key the origin check of spec 016 applies as before.
+    await rpc(env, 'tools/list', undefined, '')
       .set('Origin', 'http://evil.example')
       .expect(403);
   });
 });
 
-describe('MCP agents, not configured', () => {
+describe('MCP agents, authentication (spec 025)', () => {
   let env: EvalApp;
+  let a: Account;
+  let b: Account;
+  let keyA: { key: string; id: string };
+  let keyB: { key: string; id: string };
+
   beforeAll(async () => {
+    defaultKey = '';
     env = await createEvalApp();
+    a = await signUpAndLogin(env, 'a@example.com');
+    b = await signUpAndLogin(env, 'b@example.com');
+    keyA = await createApiKey(env, a, 'client A');
+    keyB = await createApiKey(env, b, 'client B');
   });
   afterAll(() => env.close());
 
-  it('is disabled without MCP_ACCOUNT_EMAIL (404)', async () => {
-    await rpc(env, 'tools/list').expect(404);
-  });
-});
+  const list = (key?: string) =>
+    rpc(env, 'tools/call', { name: 'list_agents', arguments: {} }, key ?? '');
 
-describe('MCP agents, account missing', () => {
-  let env: EvalApp;
-  beforeAll(async () => {
-    env = await createEvalApp({ mcpAccountEmail: 'nobody@example.com' });
+  it('[flow:mcp-agents] refuses a call without a key, with another scheme or with a bad key (CA16)', async () => {
+    const none = await list().expect(401);
+    expect(none.headers['www-authenticate']).toBe('Bearer');
+    await list().set('Authorization', 'Basic YTpi').expect(401);
+    await list().set('Authorization', 'Bearer alm_not-a-real-key').expect(401);
   });
-  afterAll(() => env.close());
 
-  it('fails each tool without revealing the configured address', async () => {
-    const result = await call(env, 'list_agents');
-    expect(result.isError).toBe(true);
-    expect(text(result)).not.toContain('nobody@example.com');
+  it('[flow:mcp-agents] refuses a session cookie without a key (CA16)', async () => {
+    await list().set('Cookie', a.cookie).expect(401);
+  });
+
+  it('[flow:mcp-agents] acts only for the account of the key (CA17)', async () => {
+    const asA = (name: string, args: object) =>
+      rpc(env, 'tools/call', { name, arguments: args }, keyA.key);
+    const asB = (name: string, args: object) =>
+      rpc(env, 'tools/call', { name, arguments: args }, keyB.key);
+    const result = async (r: ReturnType<typeof rpc>) =>
+      (await r.expect(200)).body.result as ToolResult;
+
+    const made = parse<AgentView>(
+      await result(asA('create_agent', { name: 'Only A', instructions: 'x' })),
+    );
+    expect(env.agents.agents.get(made.id)?.ownerId).toBe(a.id);
+    expect(parse<AgentView[]>(await result(asB('list_agents', {})))).toEqual(
+      [],
+    );
+    const hijack = await result(
+      asB('update_agent', { id: made.id, description: 'hijack' }),
+    );
+    expect(hijack.isError).toBe(true);
+    expect(text(hijack)).toMatch(/not found/i);
+  });
+
+  it('[flow:mcp-agents] stops answering a key as soon as it is revoked (CA20)', async () => {
+    await list(keyB.key).expect(200);
+    await request(env.http())
+      .delete(`/api-keys/${keyB.id}`)
+      .set('Cookie', b.cookie)
+      .expect(204);
+    await list(keyB.key).expect(401);
   });
 });

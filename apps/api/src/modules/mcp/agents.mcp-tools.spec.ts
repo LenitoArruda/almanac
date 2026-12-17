@@ -6,7 +6,6 @@ import {
 import { describe, expect, it } from 'vitest';
 import type { AgentResponse } from '../agents/agent.types.js';
 import { describeError, toMcpAgent } from './agents.mcp-tools.js';
-import { readMcpConfig } from './mcp.config.js';
 
 const agent: AgentResponse = {
   id: '1',
@@ -71,18 +70,5 @@ describe('describeError', () => {
     );
     expect(text).not.toContain('SELECT');
     expect(text).not.toContain('/srv');
-  });
-});
-
-describe('readMcpConfig', () => {
-  it('is disabled when the account is not set', () => {
-    expect(readMcpConfig({}).accountEmail).toBeNull();
-    expect(readMcpConfig({ MCP_ACCOUNT_EMAIL: '  ' }).accountEmail).toBeNull();
-  });
-
-  it('normalizes the account email', () => {
-    expect(readMcpConfig({ MCP_ACCOUNT_EMAIL: ' Me@Example.com ' })).toEqual({
-      accountEmail: 'me@example.com',
-    });
   });
 });

@@ -618,10 +618,7 @@ export class AgentRuntimeService {
     });
     const bounds = this.newBounds();
     try {
-      const tools =
-        agent.executionMode === 'loop'
-          ? describeEnabledTools(effectiveToolIds(agent.tools))
-          : [];
+      const tools = describeEnabledTools(effectiveToolIds(agent.tools));
       const result = await bounds.deadline.race(
         this.generate(
           agent,
@@ -839,6 +836,8 @@ export class AgentRuntimeService {
     const issueQuota = createIssueQuota();
     // With rag.* enabled the agent may only search the RAG (spec 013).
     const activeTools = effectiveToolIds(agent.tools);
+    // Single shot with tools enabled needs the observe/act loop to use them.
+    const toolLoop = agent.executionMode === 'loop' || activeTools.length > 0;
     // Cache layer that answered the last rag.search of this run (spec 014).
     let actCache: CacheLayerName | undefined;
     const ragService = this.ragService;
@@ -868,11 +867,10 @@ export class AgentRuntimeService {
 
     const outcome = await runAgentLoop({
       objective: prompt,
-      // Single shot is one generation; loop mode honours the agent's own limit.
-      maxIterations:
-        agent.executionMode === 'loop'
-          ? Math.min(agent.maxIterations, this.maxIterations)
-          : 1,
+      // Plain single shot is one generation; the tool loop honours the agent's own limit.
+      maxIterations: toolLoop
+        ? Math.min(agent.maxIterations, this.maxIterations)
+        : 1,
       maxDurationMs: limits.maxDurationMs,
       deadline,
       ensureTokens: () => meter.ensureAvailable(),
@@ -881,7 +879,7 @@ export class AgentRuntimeService {
       clip: clipStoredValue,
       sanitizeArgs: sanitizeStoredArgs,
       decide: async ({ objective, history }) => {
-        if (agent.executionMode === 'single_shot') {
+        if (!toolLoop) {
           // One plain generation, no tools: the reply is the final answer.
           const result = await this.generate(
             agent,
@@ -942,6 +940,7 @@ export class AgentRuntimeService {
         const decision = parseDecision(result.text, activeTools);
         return result.cache ? { ...decision, cache: result.cache } : decision;
       },
+      sideEffectTools: ['github.create_issue'],
       act: (tool, args) =>
         executeTool(activeTools, tool, args, {
           agentId: agent.id,

@@ -174,6 +174,29 @@ describe('runAgentLoop', () => {
     expect(second[0].history[0]?.result).toBe('Tool error: weather down');
   });
 
+  it('does not report success when a side-effect tool failed and was not retried', async () => {
+    const { deps, act } = setup(
+      [tool(), { kind: 'final', answer: 'Issue created!' }],
+      { sideEffectTools: ['get_temperature'] },
+    );
+    act.mockRejectedValueOnce(new Error('boom'));
+    const outcome = await runAgentLoop(deps);
+    expect(outcome.state).toBe('exhausted');
+    expect(outcome).toMatchObject({
+      reason: expect.stringContaining('get_temperature failed'),
+    });
+  });
+
+  it('accepts the final answer once the side-effect tool succeeds on retry', async () => {
+    const { deps, act } = setup(
+      [tool(), tool(), { kind: 'final', answer: 'done' }],
+      { sideEffectTools: ['get_temperature'] },
+    );
+    act.mockRejectedValueOnce(new Error('boom'));
+    const outcome = await runAgentLoop(deps);
+    expect(outcome.state).toBe('achieved');
+  });
+
   it('CA8: stops with exhausted when the iteration limit is reached', async () => {
     const { deps, act } = setup([tool(), tool(), tool(), tool()], {
       maxIterations: 3,

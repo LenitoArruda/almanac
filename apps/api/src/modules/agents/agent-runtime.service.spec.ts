@@ -608,17 +608,27 @@ describe('Agent memory (spec 012)', () => {
     expect(await memoryService.list(agent.id)).toHaveLength(1);
   });
 
-  it('uses no memory in single shot even with the tools enabled (CA2)', async () => {
+  it('uses no memory in single shot when no tool is enabled (CA2)', async () => {
     await memoryService.forRun(agent.id).save('color', 'blue');
     const listSpy = vi.spyOn(store, 'list');
     generate.mockResolvedValueOnce({ text: 'plain answer' });
     const output = await service.run(
-      memoryAgent({ executionMode: 'single_shot' }),
+      memoryAgent({ executionMode: 'single_shot', tools: [] }),
       'hello',
     );
     expect(output).toBe('plain answer');
     expect(generate.mock.calls[0]?.[0]).toBe('hello');
     expect(listSpy).not.toHaveBeenCalled();
+  });
+
+  it('runs the tool loop in single shot when tools are enabled', async () => {
+    generate.mockResolvedValueOnce(final('done'));
+    const output = await service.run(
+      memoryAgent({ executionMode: 'single_shot' }),
+      'hello',
+    );
+    expect(output).toBe('done');
+    expect(perception(0)).toContain('hello');
   });
 
   it('keeps stored text on one quoted line so it cannot pose as instructions (CA13)', async () => {

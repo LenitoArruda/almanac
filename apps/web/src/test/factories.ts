@@ -1,4 +1,4 @@
-import type { Agent, RagDocument } from "@/lib/api/types";
+import type { Agent, ApiKey, RagDocument } from "@/lib/api/types";
 
 let counter = 0;
 
@@ -39,6 +39,23 @@ export function makeRagDocument(
     sizeBytes: 2048,
     chunks: 3,
     createdAt: "2026-12-14T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+let apiKeyCounter = 0;
+
+export function makeApiKey(overrides: Partial<ApiKey> = {}): ApiKey {
+  apiKeyCounter += 1;
+  return {
+    id: `00000000-0000-4000-8000-${String(apiKeyCounter).padStart(12, "1")}`,
+    name: `Key ${apiKeyCounter}`,
+    hint: "alm_...Ab3f",
+    status: "active",
+    createdAt: "2026-12-14T10:00:00.000Z",
+    lastUsedAt: null,
+    expiresAt: null,
+    revokedAt: null,
     ...overrides,
   };
 }

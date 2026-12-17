@@ -86,12 +86,6 @@ export function AgentMemorySection({ agent }: { agent: Agent }) {
               not used in its runs.
             </Hint>
           ) : null}
-          {memoryEnabled && agent.executionMode !== "loop" ? (
-            <Hint>
-              Tools, including memory, are only used in Loop mode. This agent
-              runs as Single shot.
-            </Hint>
-          ) : null}
         </>
       )}
     </section>

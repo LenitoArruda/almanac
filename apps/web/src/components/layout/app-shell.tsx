@@ -2,6 +2,7 @@ import {
   BookOpen,
   Bot,
   Clock,
+  KeyRound,
   LogOut,
   Menu,
   Plus,
@@ -99,6 +100,7 @@ function MainNav() {
   const items = [
     { to: "/agents", label: "Agents", icon: Bot },
     { to: "/rag", label: "RAG", icon: BookOpen },
+    { to: "/api-keys", label: "API keys", icon: KeyRound },
   ];
   return (
     <nav aria-label="Main">

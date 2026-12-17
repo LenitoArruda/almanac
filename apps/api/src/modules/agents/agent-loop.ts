@@ -145,6 +145,12 @@ export type LoopDeps = {
   verifyFinal?: (
     answer: string,
   ) => Promise<{ category: GuardrailCategory } | null>;
+  /**
+   * Tools that change something outside the run (create an issue). If one of
+   * them failed and was not later retried with success, a final answer cannot
+   * claim the objective was achieved: the run ends as failed instead.
+   */
+  sideEffectTools?: readonly string[];
 };
 
 export type LoopOutcome =
@@ -168,6 +174,8 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
   const history: LoopObservation[] = [];
   let state: RunState | null = deps.startFrom?.state ?? null;
   let iteration = 0;
+  /** Side-effect tools whose last call failed, with the error shown to the model. */
+  const unresolvedFailures = new Map<string, string>();
 
   const snapshot = (): LoopSnapshot => ({
     state: state as RunState,
@@ -250,6 +258,15 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
       );
 
       if (decision.kind === 'final') {
+        if (unresolvedFailures.size > 0) {
+          const [tool, message] = [...unresolvedFailures][0] as [
+            string,
+            string,
+          ];
+          return exhausted(
+            `Tool ${tool} failed and was not completed: ${message}`,
+          );
+        }
         const blocked = await deps.verifyFinal?.(decision.answer);
         if (blocked) {
           await move(
@@ -303,12 +320,16 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
             await guarded(deps.act(decision.tool, decision.args)),
           );
           actCache = deps.takeActCache?.();
+          unresolvedFailures.delete(decision.tool);
         } catch (error) {
           // A limit is not a tool failure: it ends the run (handled below).
           if (error instanceof LimitReachedError) throw error;
           const message =
             error instanceof Error ? error.message : String(error);
           result = deps.clip(`Tool error: ${message}`);
+          if (deps.sideEffectTools?.includes(decision.tool)) {
+            unresolvedFailures.set(decision.tool, message);
+          }
         }
         history.push({
           iteration,

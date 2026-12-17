@@ -403,18 +403,23 @@ describe('githubCreateIssue', () => {
       ).resolves.toMatchObject({ created: true });
     });
 
-    it('reports a label that does not exist and creates nothing', async () => {
+    it('ignores a label that does not exist, creates the issue and reports it', async () => {
       const { deps, calls } = fakeGh();
-      const message = await failure(
-        githubCreateIssue(
-          { title: 'x', labels: ['bug', 'does-not-exist'] },
-          context(),
-          config(),
-          deps,
-        ),
+      const result = await githubCreateIssue(
+        { title: 'x', labels: ['bug', 'does-not-exist'] },
+        context(),
+        config(),
+        deps,
       );
-      expect(message).toMatch(/Label not found.*does-not-exist/);
-      expect(subcommands(calls)).toEqual(['issue list', 'label list']);
+      expect(result).toMatchObject({
+        created: true,
+        ignoredLabels: ['does-not-exist'],
+      });
+      const create = calls.find(
+        (c) => c.args[1] === 'create' && c.args[0] === 'issue',
+      );
+      expect(create?.args).not.toContain('does-not-exist');
+      expect(create?.args).toContain('bug');
     });
 
     it('matches labels without regard to case', async () => {

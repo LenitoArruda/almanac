@@ -16,13 +16,10 @@ export function ToolsField({
   value,
   onChange,
   error,
-  requiresLoop = false,
 }: {
   value: string[];
   onChange: (next: string[]) => void;
   error?: string;
-  /** Single shot cannot use tools (spec 010): enabling is blocked until Loop mode is chosen. */
-  requiresLoop?: boolean;
 }) {
   const { data, isPending, isError } = useTools();
 
@@ -44,11 +41,7 @@ export function ToolsField({
   return (
     <fieldset className="space-y-3 border-t border-line pt-6">
       <legend className="mb-2 font-display text-xl">Tools</legend>
-      <Hint>
-        {requiresLoop
-          ? "Tools only work in Loop mode. Switch the execution mode to Loop to enable them."
-          : "The agent can only use the tools you enable here."}
-      </Hint>
+      <Hint>The agent can only use the tools you enable here.</Hint>
 
       {isPending ? (
         <div role="status" aria-label="Loading tools" className="space-y-2">
@@ -75,9 +68,7 @@ export function ToolsField({
                     type="checkbox"
                     className="size-4 accent-accent"
                     checked={value.includes(tool.id)}
-                    disabled={
-                      blocked || (requiresLoop && !value.includes(tool.id))
-                    }
+                    disabled={blocked}
                     onChange={(event) => toggle(tool.id, event.target.checked)}
                   />
                   <Wrench aria-hidden="true" className="size-3.5 text-muted" />

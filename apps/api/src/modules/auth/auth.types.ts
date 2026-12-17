@@ -4,6 +4,9 @@ export type AccountPrincipal = {
   email: string;
   /** Vector database namespace of the account's /rag documents ('' = legacy default). */
   ragNamespace: string;
+  /** How the request authenticated (spec 025); set by the guard, absent elsewhere. */
+  authMethod?: 'session' | 'api_key';
+  apiKeyId?: string;
 };
 
 export type AccountRecord = AccountPrincipal & { createdAt: Date };

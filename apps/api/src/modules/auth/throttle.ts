@@ -85,6 +85,16 @@ export class RateLimiter {
     return window.count <= this.limit;
   }
 
+  /** True when the window of `key` already reached the limit (without counting). */
+  isExhausted(key: string): boolean {
+    const window = this.windows.get(key);
+    return (
+      window !== undefined &&
+      this.now() - window.start < this.windowMs &&
+      window.count >= this.limit
+    );
+  }
+
   private prune(now: number): void {
     if (this.windows.size < PRUNE_ABOVE) return;
     for (const [key, window] of this.windows) {

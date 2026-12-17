@@ -32,6 +32,9 @@ import type { AgentRecord } from '../src/modules/agents/agent.types.js';
 import { FakeMemoryStore } from '../src/modules/agents/memory-store.fake.js';
 import { AccountDirectory } from '../src/modules/auth/account-directory.js';
 import { InMemoryAccountsStore } from '../src/modules/auth/accounts.store.fake.js';
+import { ApiKeysService } from '../src/modules/auth/api-keys.service.js';
+import { InMemoryApiKeysStore } from '../src/modules/auth/api-keys.store.fake.js';
+import { API_KEYS_STORE } from '../src/modules/auth/api-keys.types.js';
 import {
   AUTH_CONFIG,
   readAuthConfig,
@@ -43,7 +46,6 @@ import { IS_PUBLIC_KEY } from '../src/modules/auth/decorators.js';
 import { SecurityLog } from '../src/modules/auth/security-log.js';
 import { CacheService } from '../src/modules/cache/cache.service.js';
 import { makeCache } from '../src/modules/cache/cache.fakes.js';
-import { MCP_CONFIG } from '../src/modules/mcp/mcp.config.js';
 import { McpService } from '../src/modules/mcp/mcp.service.js';
 import { readRagConfig } from '../src/modules/rag/rag.config.js';
 import { FakeEmbedder, FakeVectorStore } from '../src/modules/rag/rag.fakes.js';
@@ -285,6 +287,7 @@ export type EvalApp = {
   /** The cron jobs registered by the real trigger service (`realTriggers`). */
   scheduler: SchedulerRegistry;
   accounts: InMemoryAccountsStore;
+  apiKeys: InMemoryApiKeysStore;
   /** The security events written during the test (spec 017 adds run limits, spec 018 guardrail blocks). */
   securityEvents: { type: string; fields: unknown }[];
   controllers: Type[];
@@ -317,14 +320,15 @@ export async function createEvalApp(
      * stub. The clock never starts a job: evals fire them by hand.
      */
     realTriggers?: boolean;
-    /** Email of the account the MCP server acts for (spec 024). Unset = MCP disabled. */
-    mcpAccountEmail?: string;
+    /** Environment the auth config is read from (spec 025: key limits). */
+    authEnv?: NodeJS.ProcessEnv;
   } = {},
 ): Promise<EvalApp> {
   let now = Date.parse('2026-01-01T00:00:00.000Z');
   const clock = () => now;
   const controllers = discoverControllers();
   const accounts = new InMemoryAccountsStore(clock);
+  const apiKeys = new InMemoryApiKeysStore(accounts);
   const agents = new InMemoryAgentsRepository();
   const runtime = new RuntimeStub();
   const runs = new InMemoryAgentRuns();
@@ -353,9 +357,14 @@ export async function createEvalApp(
     controllers,
     providers: [
       AppService,
-      { provide: AUTH_CONFIG, useValue: readAuthConfig({ WEB_ORIGIN }) },
+      {
+        provide: AUTH_CONFIG,
+        useValue: readAuthConfig({ WEB_ORIGIN, ...options.authEnv }),
+      },
       { provide: AUTH_CLOCK, useValue: clock },
       { provide: ACCOUNTS_STORE, useValue: accounts },
+      { provide: API_KEYS_STORE, useValue: apiKeys },
+      ApiKeysService,
       {
         provide: SecurityLog,
         useValue: {
@@ -373,10 +382,6 @@ export async function createEvalApp(
       { provide: APP_GUARD, useClass: AuthGuard },
       AgentsService,
       McpService,
-      {
-        provide: MCP_CONFIG,
-        useValue: { accountEmail: options.mcpAccountEmail ?? null },
-      },
       { provide: AgentsRepository, useValue: agents },
       {
         provide: AgentRunsRepository,
@@ -446,6 +451,7 @@ export async function createEvalApp(
     memory,
     scheduler,
     accounts,
+    apiKeys,
     securityEvents,
     controllers,
     routes: listRoutes(controllers),
@@ -478,6 +484,21 @@ export async function signUpAndLogin(
     cookie: (raw ?? '').split(';')[0] ?? '',
     id: (created.body as { id: string }).id,
   };
+}
+
+/** Creates an API key (spec 025) with the account's session; returns the full key. */
+export async function createApiKey(
+  env: EvalApp,
+  account: { cookie: string },
+  name = 'eval key',
+): Promise<{ key: string; id: string }> {
+  const created = await request(env.http())
+    .post('/api-keys')
+    .set('Cookie', account.cookie)
+    .send({ name })
+    .expect(201);
+  const body = created.body as { key: string; id: string };
+  return { key: body.key, id: body.id };
 }
 
 export const MINUTES = MINUTE;

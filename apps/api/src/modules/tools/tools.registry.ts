@@ -153,7 +153,7 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
     id: 'github.create_issue',
     name: 'github.create_issue',
     description:
-      'Creates an issue in the one GitHub repository the operator configured (you cannot choose another) and returns its number, URL and title. It publishes content in a shared place and every new issue may trigger other agents, so use it sparingly: the operator caps the issues per run, and a title that matches an open issue returns that issue (created: false) instead of a new one. Labels must already exist. Never put secrets in the text.',
+      'Creates an issue in the one GitHub repository the operator configured (you cannot choose another) and returns its number, URL and title. It publishes content in a shared place and every new issue may trigger other agents, so use it sparingly: the operator caps the issues per run, and a title that matches an open issue returns that issue (created: false) instead of a new one. Labels that do not exist in the repository are ignored (listed in ignoredLabels in the result), so omit labels when unsure. Never put secrets in the text.',
     inputSchema: githubCreateIssueInputSchema,
     execute: githubCreateIssue as ToolDefinition['execute'],
   },

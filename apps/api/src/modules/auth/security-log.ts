@@ -8,7 +8,10 @@ export type SecurityEventType =
   | 'origin_rejected'
   | 'cross_account_access'
   | 'run_limit_exceeded'
-  | 'guardrail_blocked';
+  | 'guardrail_blocked'
+  | 'api_key_denied'
+  | 'api_key_rate_limited'
+  | 'api_key_manage_denied';
 
 /**
  * Fields are deliberately a closed set: never a password, token, webhook token,
@@ -25,6 +28,8 @@ export type SecurityEventFields = {
   /** The route pattern (e.g. `/agents/:id`), never the real URL. */
   route?: string;
   reason?: string;
+  /** API key identification (e.g. `alm_...Ab3f`), never the key itself (spec 025). */
+  keyHint?: string;
 };
 
 /** Security events as structured log lines. */

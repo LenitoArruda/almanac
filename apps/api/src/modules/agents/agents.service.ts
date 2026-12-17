@@ -73,22 +73,6 @@ function normalizeTools(tools: string[] | undefined): string[] | undefined {
   return unique;
 }
 
-/** Tools only run in Loop mode (spec 010), so single shot cannot have any enabled. */
-function assertToolsFitMode(mode: string, tools: string[]): void {
-  if (mode === 'single_shot' && tools.length > 0) {
-    throw new BadRequestException({
-      message: 'Invalid agent payload',
-      errors: [
-        {
-          path: 'executionMode',
-          message:
-            'Tools only work in Loop mode. Use Loop or remove the tools.',
-        },
-      ],
-    });
-  }
-}
-
 /** `400` for instructions the platform guardrails refuse (spec 018, CA4); nothing is saved. */
 function assertInstructionsAllowed(instructions: string): void {
   const issue = checkAgentInstructions(instructions);
@@ -203,7 +187,6 @@ export class AgentsService {
     await this.assertChainTarget(accountId, id, trigger);
     const tools = normalizeTools(data.tools) ?? [];
     const executionMode = data.executionMode ?? 'single_shot';
-    assertToolsFitMode(executionMode, tools);
 
     try {
       const record = await this.agentsRepository.create({
@@ -287,12 +270,6 @@ export class AgentsService {
 
     const nextTools = normalizeTools(data.tools) ?? existing.tools;
     const nextMode = data.executionMode ?? existing.executionMode;
-    // Only checked when the request touches tools or mode, so agents saved before
-    // this rule can still be edited in other ways.
-    if (data.tools !== undefined || data.executionMode !== undefined) {
-      assertToolsFitMode(nextMode, nextTools);
-    }
-
     try {
       const updated = await this.agentsRepository.update(id, {
         name: nextName,

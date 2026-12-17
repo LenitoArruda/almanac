@@ -55,8 +55,6 @@ describe("tools in the UI", () => {
       screen.getByLabelText("System prompt"),
       "Answer weather questions",
     );
-    // Tools need Loop mode: the checkbox is disabled in single shot.
-    await user.selectOptions(screen.getByLabelText("Execution mode"), "loop");
     await user.click(checkbox);
     await user.click(screen.getByRole("button", { name: "Create agent" }));
     await waitFor(() =>
@@ -208,30 +206,13 @@ describe("RAG-only mode in the tools field (spec 013, CA25)", () => {
   });
 });
 
-describe("tools need Loop mode in the form", () => {
-  it("blocks enabling tools in single shot and single shot while tools are on", async () => {
+describe("tools in single shot in the form", () => {
+  it("lets tools be enabled in single shot", async () => {
     const { user } = renderApp("/agents/new");
     const tool = await screen.findByRole("checkbox", {
       name: /Get temperature/,
     });
-    const mode = screen.getByLabelText("Execution mode");
-
-    // Single shot is the default: tools cannot be enabled.
-    expect(tool).toBeDisabled();
-    expect(
-      screen.getByText(/Switch the execution mode to Loop to enable them/),
-    ).toBeInTheDocument();
-
-    await user.selectOptions(mode, "loop");
     expect(tool).toBeEnabled();
-    await user.click(tool);
-
-    // With a tool on, single shot cannot be chosen.
-    expect(screen.getByRole("option", { name: "Single shot" })).toBeDisabled();
-    expect(
-      screen.getByText(/unavailable while tools are enabled/),
-    ).toBeInTheDocument();
-
     await user.click(tool);
     expect(screen.getByRole("option", { name: "Single shot" })).toBeEnabled();
   });

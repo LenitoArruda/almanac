@@ -4,6 +4,7 @@
 - **Data:** 2026-12-16
 - **Aprovação:** **aprovada pelo usuário no chat em 2026-12-16**, com as propostas das decisões abertas valendo até decisão diferente.
 - **Atualizado em:** 2026-12-16 (aprovada; refinada: contradição entre formato igual ao da API e omissão do token do webhook, que a API hoje devolve; desempenho da listagem; log de entrada)
+- **Nota (2026-12-17):** a ausência de autenticação e a conta única (decisão aberta 1 e `MCP_ACCOUNT_EMAIL`) foram **substituídas pela [spec 025](./025-api-keys-and-mcp-bearer-auth.md)**: o MCP exige API key como Bearer e age na conta da chave.
 - **Relacionado:** [001-agent-crud.md](./001-agent-crud.md), [016-account-auth-and-isolation.md](./016-account-auth-and-isolation.md), [018-agent-guardrails.md](./018-agent-guardrails.md), [BUSINESS.md](../.docs/BUSINESS.md), [ARCHITECTURE.md](../.docs/ARCHITECTURE.md), [RULES.md](../.docs/RULES.md)
 
 ## 1. Contexto e problema

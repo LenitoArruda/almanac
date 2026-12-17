@@ -311,63 +311,22 @@ describe('AgentsService tools', () => {
     );
   });
 
-  describe('tools require Loop mode', () => {
-    it('rejects creating a single shot agent with tools', async () => {
+  describe('tools in single shot', () => {
+    it('accepts creating a single shot agent with tools', async () => {
       const { repository, service } = build();
-      await expect(
-        service.create(OWNER, {
-          name: 'a',
-          instructions: 'i',
-          tools: ['rag.search'],
-          executionMode: 'single_shot',
-        }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-      // single shot is also the default mode
-      await expect(
-        service.create(OWNER, {
-          name: 'a',
-          instructions: 'i',
-          tools: ['rag.search'],
-        }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-      expect(repository.create).not.toHaveBeenCalled();
-    });
-
-    it('rejects enabling tools on, or switching to single shot with, tools', async () => {
-      const { repository, service } = build();
-      repository.findById.mockResolvedValue(
-        makeRecord({ executionMode: 'single_shot', tools: [] }),
-      );
-      await expect(
-        service.update(OWNER, '11111111-1111-4111-8111-111111111111', {
-          tools: ['rag.search'],
-        }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-
-      repository.findById.mockResolvedValue(
-        makeRecord({ executionMode: 'loop', tools: ['rag.search'] }),
-      );
-      await expect(
-        service.update(OWNER, '11111111-1111-4111-8111-111111111111', {
-          executionMode: 'single_shot',
-        }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-      expect(repository.update).not.toHaveBeenCalled();
-    });
-
-    it('lets agents saved before the rule be edited in other ways', async () => {
-      const { repository, service } = build();
-      const legacy = makeRecord({
+      repository.create.mockResolvedValue(makeRecord());
+      await service.create(OWNER, {
+        name: 'a',
+        instructions: 'i',
+        tools: ['rag.search'],
         executionMode: 'single_shot',
+      });
+      await service.create(OWNER, {
+        name: 'a',
+        instructions: 'i',
         tools: ['rag.search'],
       });
-      repository.findById.mockResolvedValue(legacy);
-      repository.update.mockResolvedValue(legacy);
-      await expect(
-        service.update(OWNER, '11111111-1111-4111-8111-111111111111', {
-          description: 'new',
-        }),
-      ).resolves.toBeDefined();
+      expect(repository.create).toHaveBeenCalledTimes(2);
     });
   });
 

@@ -11,6 +11,9 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InMemoryAccountsStore } from './accounts.store.fake.js';
+import { ApiKeysService } from './api-keys.service.js';
+import { InMemoryApiKeysStore } from './api-keys.store.fake.js';
+import { API_KEYS_STORE } from './api-keys.types.js';
 import { AUTH_CONFIG, readAuthConfig } from './auth.config.js';
 import { AuthController } from './auth.controller.js';
 import { AuthGuard } from './auth.guard.js';
@@ -78,6 +81,8 @@ describe('auth over HTTP (spec 016)', () => {
       providers: [
         { provide: AUTH_CONFIG, useValue: readAuthConfig({ WEB_ORIGIN: WEB }) },
         { provide: ACCOUNTS_STORE, useValue: store },
+        { provide: API_KEYS_STORE, useValue: new InMemoryApiKeysStore(store) },
+        ApiKeysService,
         { provide: AUTH_CLOCK, useValue: () => now },
         SecurityLog,
         AuthService,

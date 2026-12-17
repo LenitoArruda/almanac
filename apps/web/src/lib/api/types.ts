@@ -184,3 +184,20 @@ export type AuthUser = {
   id: string;
   email: string;
 };
+
+export type ApiKeyStatus = "active" | "revoked" | "expired";
+
+/** An API key as listed: never carries the secret (spec 025). */
+export type ApiKey = {
+  id: string;
+  name: string;
+  hint: string;
+  status: ApiKeyStatus;
+  createdAt: string;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
+};
+
+/** The create response: the only time the full key is returned. */
+export type CreatedApiKey = ApiKey & { key: string };

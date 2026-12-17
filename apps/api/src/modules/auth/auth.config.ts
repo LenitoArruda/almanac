@@ -8,6 +8,9 @@ export type AuthConfig = {
   cookieSameSite: 'lax' | 'strict' | 'none';
   cookieSecure: boolean;
   webOrigin: string | null;
+  /** API keys (spec 025). */
+  apiKeysMaxActive: number;
+  apiKeyFailuresPerMinute: number;
 };
 
 function positiveInt(raw: string | undefined, fallback: number): number {
@@ -36,6 +39,11 @@ export function readAuthConfig(
     // SameSite=None is only accepted by browsers together with Secure.
     cookieSecure: env.NODE_ENV === 'production' || cookieSameSite === 'none',
     webOrigin: env.WEB_ORIGIN?.trim().replace(/\/+$/, '') || null,
+    apiKeysMaxActive: positiveInt(env.AUTH_API_KEYS_MAX_ACTIVE, 20),
+    apiKeyFailuresPerMinute: positiveInt(
+      env.AUTH_API_KEY_FAILURES_PER_MINUTE,
+      20,
+    ),
   };
 }
 

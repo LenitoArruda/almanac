@@ -76,19 +76,6 @@ describe("agent detail: Memory section (spec 012)", () => {
     expect(screen.getByText("color")).toBeInTheDocument();
   });
 
-  it("reminds that memory only works in Loop mode", async () => {
-    const agent = serve(
-      makeAgent({ executionMode: "single_shot", tools: ["memory.recall"] }),
-    );
-    server.use(
-      http.get(`${API}/agents/${agent.id}/memory`, () => HttpResponse.json([])),
-    );
-    renderApp(`/agents/${agent.id}`);
-    expect(
-      await screen.findByText(/only used in Loop mode/),
-    ).toBeInTheDocument();
-  });
-
   it("shows an error and reloads with Refresh", async () => {
     const agent = serve();
     let calls = 0;

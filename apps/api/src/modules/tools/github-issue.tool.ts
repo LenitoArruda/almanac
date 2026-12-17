@@ -60,7 +60,7 @@ export type GithubCreateIssueInput = z.infer<
 export type GithubIssueRef = { number: number; url: string; title: string };
 
 export type GithubCreateIssueResult =
-  | ({ created: true } & GithubIssueRef)
+  | ({ created: true; ignoredLabels?: string[] } & GithubIssueRef)
   | ({ created: false; reason: string } & GithubIssueRef);
 
 export type GithubIssueConfig = {
@@ -384,11 +384,6 @@ export async function githubCreateIssue(
       (label) =>
         label.toLowerCase() !== originKey && !known.has(label.toLowerCase()),
     );
-    if (missing.length > 0) {
-      throw new GithubIssueError(
-        `Label not found in the repository: ${missing.join(', ')}. Use only labels that already exist.`,
-      );
-    }
     if (!known.has(originKey)) {
       await gh(
         [
@@ -409,8 +404,13 @@ export async function githubCreateIssue(
 
     // 9. Create (CA1, CA4, CA9). Title and label are elements of the argument
     // vector and the body goes through stdin: no shell, nothing interpreted.
+    // A label that does not exist is left out, never invented in the repository;
+    // the result tells the agent which ones were ignored.
     const labels = [
-      ...requested.filter((label) => label.toLowerCase() !== originKey),
+      ...requested.filter(
+        (label) =>
+          label.toLowerCase() !== originKey && !missing.includes(label),
+      ),
       config.originLabel,
     ];
     const created = await gh(
@@ -436,7 +436,11 @@ export async function githubCreateIssue(
     deps.log(
       `github.create_issue: agent ${context.agentId} created issue #${number}`,
     );
-    return { created: true, ...ref };
+    return {
+      created: true,
+      ...ref,
+      ...(missing.length > 0 ? { ignoredLabels: missing } : {}),
+    };
   } catch (error) {
     throw describeError(error);
   }
