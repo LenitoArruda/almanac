@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import type { AgentRow } from "@/lib/live-agents";
 import {
   SOURCE_LABEL,
@@ -8,7 +9,14 @@ import {
   stepText,
 } from "@/lib/live-labels";
 
-export function LiveAgentRow({ row }: { row: AgentRow }) {
+export function LiveAgentRow({
+  row,
+  onSelect,
+}: {
+  row: AgentRow;
+  /** Adds a "Details" button that opens the agent's details panel (spec 027). */
+  onSelect?: (agentId: string) => void;
+}) {
   const { agent, run, activeCount } = row;
   const step = run ? stepText(run) : "";
   return (
@@ -37,6 +45,17 @@ export function LiveAgentRow({ row }: { row: AgentRow }) {
           <span className="text-xs text-muted">
             Started by {SOURCE_LABEL[run.source].toLowerCase()}
           </span>
+        ) : null}
+        {onSelect ? (
+          <Button
+            variant="secondary"
+            className="min-h-7 px-2.5"
+            data-agent-select={agent.id}
+            aria-label={`Details for ${agent.name}`}
+            onClick={() => onSelect(agent.id)}
+          >
+            Details
+          </Button>
         ) : null}
       </div>
       <p className="truncate text-sm text-muted" title={step || undefined}>
