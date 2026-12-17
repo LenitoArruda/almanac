@@ -1,6 +1,6 @@
 # 029 - Encadeamento de agentes na cena (linhas e pulso)
 
-- **Status:** approved
+- **Status:** done
 - **Data:** 2026-12-17
 - **Atualizado em:** 2026-12-17 (fatia 4 de 4 do épico "escritório 3D")
 - **Aprovação:** **aprovada pelo usuário no chat em 2026-12-17** (corte do épico, specs 026-029 e execução com `orchestrate-me`).
@@ -34,13 +34,13 @@ Ao final desta entrega, a cena mostra uma **linha entre o agente de origem e o d
 
 ## 4. Requisitos e critérios de aceite
 
-- [ ] **CA1:** dado agentes com trigger "Agent", quando a cena carrega, então cada encadeamento ativo aparece como uma linha entre origem e destino.
-- [ ] **CA2:** dado a cena aberta, quando um trigger "Agent" é criado, alterado ou removido, então a linha aparece, muda ou some sem recarregar.
-- [ ] **CA3:** dado um run que dispara outro agente, quando o disparo é aceito, então um pulso percorre a linha da origem ao destino e o destino passa a mostrar o novo run.
-- [ ] **CA4:** dado um disparo recusado (destino inativo, profundidade máxima da cadeia, entrada bloqueada por guardrail), quando ocorre, então o pulso não chega ao destino e nenhum run aparece nele.
-- [ ] **CA5:** dado uma cadeia de três ou mais agentes, quando os disparos se sucedem, então os pulsos aparecem em ordem, cada um na sua linha.
-- [ ] **CA6:** dado `prefers-reduced-motion` ativo, quando um disparo ocorre, então a linha recebe um destaque estático e breve, sem animação contínua.
-- [ ] **CA7:** dado o evento de encadeamento, quando entregue, então não contém entrada, saída ou conteúdo bloqueado, e só chega a quem assinou os agentes envolvidos da própria conta.
+- [x] **CA1:** dado agentes com trigger "Agent", quando a cena carrega, então cada encadeamento ativo aparece como uma linha entre origem e destino.
+- [x] **CA2:** dado a cena aberta, quando um trigger "Agent" é criado, alterado ou removido, então a linha aparece, muda ou some sem recarregar.
+- [x] **CA3:** dado um run que dispara outro agente, quando o disparo é aceito, então um pulso percorre a linha da origem ao destino e o destino passa a mostrar o novo run.
+- [x] **CA4:** dado um disparo recusado (destino inativo, profundidade máxima da cadeia, entrada bloqueada por guardrail), quando ocorre, então o pulso não chega ao destino e nenhum run aparece nele.
+- [x] **CA5:** dado uma cadeia de três ou mais agentes, quando os disparos se sucedem, então os pulsos aparecem em ordem, cada um na sua linha.
+- [x] **CA6:** dado `prefers-reduced-motion` ativo, quando um disparo ocorre, então a linha recebe um destaque estático e breve, sem animação contínua.
+- [x] **CA7:** dado o evento de encadeamento, quando entregue, então não contém entrada, saída ou conteúdo bloqueado, e só chega a quem assinou os agentes envolvidos da própria conta.
 
 ## 5. Contratos / impacto técnico
 
@@ -60,4 +60,4 @@ Ao final desta entrega, a cena mostra uma **linha entre o agente de origem e o d
 
 ## 8. Decisões abertas
 
-1. **Destaque das linhas:** sempre visíveis ou só ao selecionar ou disparar. _Proposta:_ discretas sempre, destacadas ao disparar. _Dono:_ usuário.
+1. **Destaque das linhas:** sempre visíveis ou só ao selecionar ou disparar. _Proposta:_ discretas sempre, destacadas ao disparar. _Dono:_ usuário. **Resolvida na implementação (2026-12-17):** discretas sempre, destacadas ao disparar e também enquanto origem ou destino está selecionado. Entrada bloqueada por guardrail: o pulso para antes do destino, mas o destino registra o run `blocked` (spec 018, auditoria).

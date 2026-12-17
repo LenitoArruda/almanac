@@ -2,6 +2,9 @@ import { Minus, Plus, ScanSearch } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { OfficeQuality } from "@/hooks/office";
+import type { ChainLink } from "@/lib/live-agents";
+import type { PulseFeed } from "@/lib/office/chain";
+import { ChainLines } from "@/lib/office/engine/chain-lines";
 import { OfficeEngine } from "@/lib/office/engine/engine";
 import type { SceneTheme } from "@/lib/office/engine/materials";
 import type { RobotModel } from "@/lib/office/robots";
@@ -11,6 +14,9 @@ type Props = {
   selectedId: string | null;
   /** A robot was clicked (`id`) or the floor was (`null`). */
   onSelect: (id: string | null) => void;
+  /** Chain lines to draw (spec 029) and where their pulses come from. */
+  chainLinks: readonly ChainLink[];
+  pulseFeed: PulseFeed;
   quality: OfficeQuality;
   theme: SceneTheme;
   showStats: boolean;
@@ -30,6 +36,8 @@ export default function OfficeCanvas({
   robots,
   selectedId,
   onSelect,
+  chainLinks,
+  pulseFeed,
   quality,
   theme,
   showStats,
@@ -38,6 +46,7 @@ export default function OfficeCanvas({
   const containerRef = useRef<HTMLDivElement>(null);
   const labelsRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<OfficeEngine | null>(null);
+  const chainRef = useRef<ChainLines | null>(null);
   const callbacks = useRef({ onSelect, onUnavailable, adapt: quality.adapt });
   const [stats, setStats] = useState<Stats | null>(null);
 
@@ -72,6 +81,32 @@ export default function OfficeCanvas({
     // The engine is created once; later changes go through the effects below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Chain lines and pulses (spec 029): a separate layer on top of the engine.
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const lines = new ChainLines(engine, pulseFeed, theme);
+    chainRef.current = lines;
+    return () => {
+      lines.dispose();
+      chainRef.current = null;
+    };
+    // Created once per engine and feed; links, selection and theme go through the effects below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pulseFeed]);
+
+  useEffect(() => {
+    chainRef.current?.setLinks(chainLinks);
+  }, [chainLinks]);
+
+  useEffect(() => {
+    chainRef.current?.setSelected(selectedId);
+  }, [selectedId]);
+
+  useEffect(() => {
+    chainRef.current?.setTheme(theme);
+  }, [theme]);
 
   useEffect(() => {
     engineRef.current?.update(robots);
