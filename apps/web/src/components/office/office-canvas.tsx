@@ -2,12 +2,16 @@ import { Minus, Plus, ScanSearch } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { OfficeQuality } from "@/hooks/office";
+import { usePrefersReducedMotion } from "@/hooks/reduced-motion";
 import { OfficeEngine } from "@/lib/office/engine/engine";
 import type { SceneTheme } from "@/lib/office/engine/materials";
+import type { MotionIntent } from "@/lib/office/motion";
 import type { RobotModel } from "@/lib/office/robots";
 
 type Props = {
   robots: readonly RobotModel[];
+  /** Where each robot goes and what its bubble says (spec 028). */
+  motion: ReadonlyMap<string, MotionIntent>;
   selectedId: string | null;
   /** A robot was clicked (`id`) or the floor was (`null`). */
   onSelect: (id: string | null) => void;
@@ -28,6 +32,7 @@ type Stats = { fps: number; calls: number; triangles: number; cpuMs: number };
  */
 export default function OfficeCanvas({
   robots,
+  motion,
   selectedId,
   onSelect,
   quality,
@@ -40,6 +45,7 @@ export default function OfficeCanvas({
   const engineRef = useRef<OfficeEngine | null>(null);
   const callbacks = useRef({ onSelect, onUnavailable, adapt: quality.adapt });
   const [stats, setStats] = useState<Stats | null>(null);
+  const reducedMotion = usePrefersReducedMotion();
 
   useEffect(() => {
     callbacks.current = { onSelect, onUnavailable, adapt: quality.adapt };
@@ -76,6 +82,14 @@ export default function OfficeCanvas({
   useEffect(() => {
     engineRef.current?.update(robots);
   }, [robots]);
+
+  useEffect(() => {
+    engineRef.current?.setReducedMotion(reducedMotion);
+  }, [reducedMotion]);
+
+  useEffect(() => {
+    engineRef.current?.setMotion(motion);
+  }, [motion, robots]);
 
   useEffect(() => {
     engineRef.current?.setSelected(selectedId);

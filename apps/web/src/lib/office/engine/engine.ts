@@ -42,7 +42,10 @@ import { CameraRig } from "./camera-rig";
 import { glyphPlateUrl } from "./glyphs";
 import { buildFurniture, SEAT_OFFSET_Z, type Furniture } from "./furniture";
 import { Palette, type SceneTheme } from "./materials";
+import { MotionSystem } from "./motion-system";
 import { RobotKit, RobotRig } from "./robot-rig";
+import { buildStationFurniture } from "./station-furniture";
+import type { MotionIntent } from "../motion";
 
 export type EngineOptions = {
   /** Receives the canvas; must have a size (the engine follows it). */
@@ -113,6 +116,8 @@ export class OfficeEngine {
   private slots = new Map<string, number>();
   private layout: OfficeLayout = buildLayout(0);
   private furniture: Furniture | null = null;
+  private readonly motion: MotionSystem;
+  private reduced = false;
   private kit: RobotKit;
   private env: Texture | null = null;
   private composer: EffectComposer | null = null;
@@ -166,6 +171,9 @@ export class OfficeEngine {
     );
 
     this.rig = new CameraRig(opts.container);
+    this.motion = new MotionSystem(this.rigs, opts.labels, (id) =>
+      this.slots.get(id),
+    );
     this.kit = new RobotKit(this.preset.detail);
 
     // Image-based lighting for the PBR materials: the room environment ships with Three.js.
@@ -221,6 +229,7 @@ export class OfficeEngine {
     for (const id of diff.removed) {
       const rig = this.rigs.get(id);
       rig?.despawn();
+      this.motion.forget(id);
       const slot = previousSlots.get(id);
       if (slot !== undefined) this.dimDesk(slot);
       this.removeLabel(id);
@@ -245,7 +254,12 @@ export class OfficeEngine {
     for (const [labelId, label] of this.labels) {
       label.el.dataset.selected = String(labelId === id);
     }
-    if (rig && focus) this.rig.focusOn(rig.home.x, rig.home.z + 1);
+    if (rig && focus) {
+      this.rig.focusOn(
+        rig.root.position.x,
+        rig.root.position.z + rig.deskFactor,
+      );
+    }
   }
 
   setQuality(level: QualityLevel, autoAdapt: boolean): void {
@@ -274,6 +288,18 @@ export class OfficeEngine {
 
   zoomBy(factor: number): void {
     this.rig.zoomBy(factor);
+  }
+
+  /** What each robot should do and say (stations and bubbles, spec 028). */
+  setMotion(intents: ReadonlyMap<string, MotionIntent>): void {
+    this.motion.setIntents(intents);
+  }
+
+  /** `prefers-reduced-motion`: robots stay at their desks and nothing animates continuously. */
+  setReducedMotion(reduced: boolean): void {
+    this.reduced = reduced;
+    this.motion.setReduced(reduced);
+    for (const rig of this.rigs.values()) rig.reduced = reduced;
   }
 
   /** Where a robot is now, in world space (for lines and bubbles in 028/029). */
@@ -306,6 +332,7 @@ export class OfficeEngine {
     for (const id of [...this.labels.keys()]) this.removeLabel(id);
     this.furniture?.group.removeFromParent();
     this.furniture?.dispose();
+    this.motion.dispose();
     this.kit.dispose();
     this.palette.dispose();
     this.ringGeo.dispose();
@@ -370,9 +397,20 @@ export class OfficeEngine {
       this.furniture.group.removeFromParent();
       this.furniture.dispose();
     }
-    this.furniture = buildFurniture(this.layout, this.palette);
+    // The shared stations (spec 028) live in the same group, so they come and go with the office.
+    const base = buildFurniture(this.layout, this.palette);
+    const stations = buildStationFurniture(this.layout.service, this.palette);
+    base.group.add(stations.group);
+    this.furniture = {
+      ...base,
+      dispose: () => {
+        base.dispose();
+        stations.dispose();
+      },
+    };
     this.scene.add(this.furniture.group);
     this.rig.setLayout(this.layout, first);
+    this.motion.setLayout(this.layout);
     this.fitSun();
     for (const rig of this.rigs.values()) {
       const slot = this.slots.get(rig.model.id);
@@ -533,6 +571,7 @@ export class OfficeEngine {
     this.time += dt;
 
     this.rig.update(dt);
+    this.motion.step(dt, this.time);
     for (const rig of [...this.rigs.values()]) rig.update(dt, this.time);
     for (const hook of this.hooks) hook(dt, this.time);
     this.updateRings();
@@ -572,12 +611,16 @@ export class OfficeEngine {
   }
 
   private updateRings(): void {
-    const pulse = 1 + Math.sin(this.time * 3) * 0.015;
+    const pulse = this.reduced ? 1 : 1 + Math.sin(this.time * 3) * 0.015;
     const place = (ring: Mesh, id: string | null) => {
       const rig = id ? this.rigs.get(id) : undefined;
       ring.visible = Boolean(rig);
       if (!rig) return;
-      ring.position.set(rig.home.x, 0.04, rig.home.z + 1.2);
+      ring.position.set(
+        rig.root.position.x,
+        0.04,
+        rig.root.position.z + 1.2 * rig.deskFactor,
+      );
     };
     place(this.selRing, this.selected);
     this.selRing.scale.set(2.5 * pulse, 3.0 * pulse, 1);
@@ -672,18 +715,22 @@ export class OfficeEngine {
         label.el,
         rig.root.position.x,
         0.3,
-        rig.root.position.z + 2.25,
+        rig.root.position.z + 1 + 1.25 * rig.deskFactor,
         plateScale,
       );
       rig.headWorld(this.head);
       place(
         label.glyph,
         this.head.x,
-        this.head.y + Math.sin(this.time * 2 + rig.root.position.x) * 0.05,
+        this.head.y +
+          (this.reduced
+            ? 0
+            : Math.sin(this.time * 2 + rig.root.position.x) * 0.05),
         this.head.z,
         glyphScale,
       );
     }
+    this.motion.placeBubbles(camera, this.width, this.height, plateScale);
   }
 
   // ---- pointer ------------------------------------------------------------

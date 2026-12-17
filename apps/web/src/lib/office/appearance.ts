@@ -160,25 +160,19 @@ export const APPEARANCES: Record<AppearanceKey, Appearance> = {
   blocked: make("blocked", "Blocked", 0xc2307a, "ban", "cross", "stern"),
 };
 
-/** How long a finished run keeps showing on the robot before it goes back to idle. */
-export const FINISHED_VISIBLE_MS = 120_000;
-
 /**
- * The appearance of an agent: an inactive agent with nothing running sleeps; a
- * finished run shows for `FINISHED_VISIBLE_MS` after it ended, then the robot
- * is idle (the list and the details panel still show the last run).
+ * The appearance of an agent: an inactive agent with nothing running sleeps; the
+ * final state of a run stays on the robot until the next run starts (spec 028,
+ * decision 2; spec 027 faded it to idle after two minutes). A deactivated agent
+ * whose last run ended goes to sleep, since it will not run again.
  */
 export function appearanceOf(
-  run: Pick<RunLive, "state" | "updatedAt"> | null,
+  run: Pick<RunLive, "state"> | null,
   status: LiveAgentStatus,
-  now: number,
 ): Appearance {
   if (run) {
     if (!isTerminal(run.state)) return APPEARANCES[run.state];
-    const endedAt = Date.parse(run.updatedAt);
-    if (Number.isFinite(endedAt) && now - endedAt < FINISHED_VISIBLE_MS) {
-      return APPEARANCES[run.state];
-    }
+    if (status === "active") return APPEARANCES[run.state];
   }
   return status === "inactive" ? APPEARANCES.asleep : APPEARANCES.idle;
 }

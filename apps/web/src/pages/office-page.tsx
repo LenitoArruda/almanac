@@ -9,7 +9,8 @@ import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLiveAgents } from "@/hooks/live-agents";
-import { useNow, useOfficeQuality, useSceneTheme } from "@/hooks/office";
+import { useOfficeQuality, useSceneTheme } from "@/hooks/office";
+import { buildMotion } from "@/lib/office/motion";
 import { buildRobots } from "@/lib/office/robots";
 import { QUALITY_LABEL, type QualityChoice } from "@/lib/office/quality";
 import { isWebGLAvailable } from "@/lib/office/webgl";
@@ -18,8 +19,6 @@ import { isWebGLAvailable } from "@/lib/office/webgl";
 const OfficeCanvas = lazy(() => import("@/components/office/office-canvas"));
 
 const REMOVED_NOTICE_MS = 6000;
-/** How often finished runs are re-evaluated so their robots fade back to idle. */
-const CLOCK_MS = 5000;
 
 type Selection = { id: string; name: string };
 
@@ -77,13 +76,13 @@ export function OfficePage() {
   const { rows, status, connection, retry, reconnect } = useLiveAgents();
   const quality = useOfficeQuality();
   const theme = useSceneTheme();
-  const now = useNow(CLOCK_MS);
   const [params] = useSearchParams();
   const [webgl, setWebgl] = useState(() => isWebGLAvailable());
   const [selected, setSelected] = useState<Selection | null>(null);
   const [removedNotice, setRemovedNotice] = useState<string | null>(null);
 
-  const robots = useMemo(() => buildRobots(rows, now), [rows, now]);
+  const robots = useMemo(() => buildRobots(rows), [rows]);
+  const motion = useMemo(() => buildMotion(rows), [rows]);
   const selectedRow = selected
     ? rows.find((r) => r.agent.id === selected.id)
     : undefined;
@@ -163,6 +162,7 @@ export function OfficePage() {
           <Suspense fallback={null}>
             <OfficeCanvas
               robots={robots}
+              motion={motion}
               selectedId={selectedId}
               onSelect={select}
               quality={quality}

@@ -9,14 +9,11 @@ export type RobotModel = {
 };
 
 /** One robot per agent, in the order of the rows (spec 027, CA1). */
-export function buildRobots(
-  rows: readonly AgentRow[],
-  now: number,
-): RobotModel[] {
+export function buildRobots(rows: readonly AgentRow[]): RobotModel[] {
   return rows.map(({ agent, run }) => ({
     id: agent.id,
     name: agent.name,
-    appearance: appearanceOf(run, agent.status, now),
+    appearance: appearanceOf(run, agent.status),
   }));
 }
 
