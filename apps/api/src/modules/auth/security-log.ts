@@ -11,7 +11,12 @@ export type SecurityEventType =
   | 'guardrail_blocked'
   | 'api_key_denied'
   | 'api_key_rate_limited'
-  | 'api_key_manage_denied';
+  | 'api_key_manage_denied'
+  | 'telemetry_opened'
+  | 'telemetry_closed'
+  | 'telemetry_refused'
+  | 'telemetry_subscription_refused'
+  | 'telemetry_rate_limited';
 
 /**
  * Fields are deliberately a closed set: never a password, token, webhook token,

@@ -1,4 +1,5 @@
 import { NestFactory } from '@nestjs/core';
+import { WsAdapter } from '@nestjs/platform-ws';
 import { AppModule, ObserveInstrument } from './app.module.js';
 import { buildCorsOptions } from './cors.js';
 
@@ -10,6 +11,8 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
     instrument: ObserveInstrument,
   });
+  // Live telemetry (spec 026) uses plain WebSockets (`ws`), not Socket.IO.
+  app.useWebSocketAdapter(new WsAdapter(app));
   const cors = buildCorsOptions(process.env.WEB_ORIGIN);
   if (cors) {
     app.enableCors(cors);

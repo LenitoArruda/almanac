@@ -35,7 +35,13 @@ const CLEANUP_INTERVAL_MS = 10 * 60 * 1000;
     // Registered here so that it protects every route of the app (spec 016, CA6).
     { provide: APP_GUARD, useClass: AuthGuard },
   ],
-  exports: [AuthService, AccountDirectory, SecurityLog, ACCOUNTS_STORE],
+  exports: [
+    AuthService,
+    AccountDirectory,
+    SecurityLog,
+    ACCOUNTS_STORE,
+    AUTH_CONFIG,
+  ],
 })
 export class AuthModule implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | undefined;

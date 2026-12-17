@@ -1,4 +1,5 @@
 import {
+  Activity,
   BookOpen,
   Bot,
   Clock,
@@ -99,6 +100,7 @@ function AgentIndex() {
 function MainNav() {
   const items = [
     { to: "/agents", label: "Agents", icon: Bot },
+    { to: "/live", label: "Live agents", icon: Activity },
     { to: "/rag", label: "RAG", icon: BookOpen },
     { to: "/api-keys", label: "API keys", icon: KeyRound },
   ];

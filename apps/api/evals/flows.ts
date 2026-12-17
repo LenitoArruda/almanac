@@ -23,4 +23,5 @@ export const REQUIRED_FLOWS = [
   'webhook',
   'cron',
   'mcp-agents',
+  'telemetry',
 ] as const;

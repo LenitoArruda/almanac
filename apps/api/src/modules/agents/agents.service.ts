@@ -4,6 +4,7 @@ import {
   ConflictException,
   HttpException,
   Injectable,
+  Optional,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -46,6 +47,8 @@ import {
   AgentRuntimeService,
   isPendingApproval,
 } from './agent-runtime.service.js';
+import { TelemetryService } from '../telemetry/telemetry.service.js';
+import { liveStatusOf } from '../telemetry/telemetry.types.js';
 
 /** Result of `POST /agents/:id/run`: the answer, or a run waiting for approval (spec 015). */
 export type RunResult =
@@ -165,7 +168,25 @@ export class AgentsService {
     private readonly agentRuntimeService: AgentRuntimeService,
     private readonly securityLog?: SecurityLog,
     private readonly runAdmission: RunAdmission = new RunAdmission(),
+    @Optional() private readonly telemetry?: TelemetryService,
   ) {}
+
+  /** Tells the live view an agent was created, changed or removed (spec 026, CA8). */
+  private announce(
+    record: AgentRecord,
+    type: 'agent.created' | 'agent.updated',
+  ): void {
+    const body = {
+      type,
+      name: record.name,
+      status: liveStatusOf(record.status),
+    } as const;
+    this.telemetry?.publishAccount(record.ownerId, record.id, body);
+    // The agent's own channel only needs to hear about changes.
+    if (type === 'agent.updated') {
+      this.telemetry?.publishAgent(record.ownerId, record.id, body);
+    }
+  }
 
   async create(accountId: string, payload: unknown): Promise<AgentResponse> {
     const parsed = createAgentSchema.safeParse(payload);
@@ -207,6 +228,7 @@ export class AgentsService {
       });
 
       this.agentTriggerService.syncAgentTriggers(record);
+      this.announce(record, 'agent.created');
       return toAgentResponse(record);
     } catch (error) {
       if (isUniqueViolation(error)) {
@@ -291,6 +313,7 @@ export class AgentsService {
       }
 
       this.agentTriggerService.syncAgentTriggers(updated);
+      this.announce(updated, 'agent.updated');
       return toAgentResponse(updated);
     } catch (error) {
       if (isUniqueViolation(error)) {
@@ -452,6 +475,9 @@ export class AgentsService {
     }
 
     this.agentTriggerService.removeAgentTriggers(id);
+    const removed = { type: 'agent.removed' } as const;
+    this.telemetry?.publishAccount(accountId, id, removed);
+    this.telemetry?.publishAgent(accountId, id, removed);
   }
 
   async findByWebhookToken(token: string): Promise<AgentRecord | null> {

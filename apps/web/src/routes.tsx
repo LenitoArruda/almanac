@@ -8,6 +8,7 @@ import { AgentDetailPage } from "@/pages/agent-detail-page";
 import { CreateAgentPage, EditAgentPage } from "@/pages/agent-form-page";
 import { ApiKeysPage } from "@/pages/api-keys-page";
 import { AgentsListPage } from "@/pages/agents-list-page";
+import { LiveAgentsPage } from "@/pages/live-agents-page";
 import { LoginPage } from "@/pages/login-page";
 import { RagPage } from "@/pages/rag-page";
 import { SignupPage } from "@/pages/signup-page";
@@ -39,6 +40,7 @@ export function createRoutes(options: { initialUser?: AuthUser } = {}) {
                 { path: "agents/new", element: <CreateAgentPage /> },
                 { path: "agents/:id", element: <AgentDetailPage /> },
                 { path: "agents/:id/edit", element: <EditAgentPage /> },
+                { path: "live", element: <LiveAgentsPage /> },
                 { path: "rag", element: <RagPage /> },
                 { path: "api-keys", element: <ApiKeysPage /> },
                 {

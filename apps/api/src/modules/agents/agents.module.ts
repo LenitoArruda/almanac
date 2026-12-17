@@ -15,9 +15,10 @@ import { AgentRuntimeService } from './agent-runtime.service.js';
 import { AgentTriggerService } from './agent-trigger.service.js';
 import { RunAdmission } from './run-admission.js';
 import { OutputRuleVerifier } from './output-rule-verifier.js';
+import { TelemetryBusModule } from '../telemetry/telemetry-bus.module.js';
 
 @Module({
-  imports: [ScheduleModule.forRoot(), RagModule],
+  imports: [ScheduleModule.forRoot(), RagModule, TelemetryBusModule],
   controllers: [
     AgentsController,
     AgentRunsController,
@@ -36,6 +37,6 @@ import { OutputRuleVerifier } from './output-rule-verifier.js';
     AgentRuntimeService,
     AgentTriggerService,
   ],
-  exports: [AgentsService],
+  exports: [AgentsService, AgentsRepository, AgentRunsRepository],
 })
 export class AgentsModule {}

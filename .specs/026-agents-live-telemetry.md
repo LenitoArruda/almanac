@@ -1,8 +1,9 @@
 # 026 - Telemetria dos agentes em tempo real e lista ao vivo
 
-- **Status:** approved
+- **Status:** done
 - **Data:** 2026-12-17
 - **Atualizado em:** 2026-12-17 (fatia 1 de 4 do épico "escritório 3D"; antes era a spec única de visualização 3D)
+- **Plano:** [026-agents-live-telemetry-plan.md](../.plans/026-agents-live-telemetry-plan.md)
 - **Aprovação:** **aprovada pelo usuário no chat em 2026-12-17** (corte do épico, specs 026-029 e execução com `orchestrate-me`).
 - **Depende de:** —
 - **Mapa:** [026-agents-live-office-breakdown.md](../.plans/026-agents-live-office-breakdown.md)
@@ -89,6 +90,8 @@ Ao final desta entrega:
 - **QA manual:** abrir a página, executar um agente em outra aba, por webhook e por cron e ver a lista mudar; criar e remover agentes; derrubar e subir a API e ver a reconexão; testar aprovação e guardrail.
 
 ## 8. Decisões abertas
+
+> **Fechadas na implementação (2026-12-17)** com as propostas desta spec, aprovada pelo usuário: limites de 5 conexões, 200 assinaturas e 20 eventos/s (configuráveis por `TELEMETRY_*`); mais de um run no mesmo agente mostra o mais recente e um contador; telemetria restrita a uma instância da API (registrado na ARCHITECTURE). Itens abaixo mantidos como histórico.
 
 1. **Limites de volume** (5 conexões, 200 assinaturas, 20 eventos/s) sem base de uso real. _Dono:_ usuário, a confirmar no plano.
 2. **Mais de um run simultâneo no mesmo agente:** proposta de mostrar o mais recente e um contador (CA9). _Dono:_ usuário.
