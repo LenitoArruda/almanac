@@ -160,6 +160,24 @@ describe('TelemetrySnapshotService (spec 026)', () => {
     });
   });
 
+  it('lists the target of an enabled "Agent" trigger so chain lines exist on load (spec 029, CA1)', async () => {
+    const { service } = setup([
+      record(1, {
+        trigger: { agent: { enabled: true, agentId: 'target-id' } },
+      }),
+      record(2, {
+        trigger: { agent: { enabled: false, agentId: 'target-id' } },
+      }),
+      record(3),
+    ]);
+    const snapshot = await service.snapshot(ACCOUNT);
+    expect(snapshot.agents.map((agent) => agent.chainTargetId)).toEqual([
+      'target-id',
+      null,
+      null,
+    ]);
+  });
+
   it('reports a block with stage and category only (CA6)', async () => {
     const one = record(1);
     const { service, runs } = setup([one]);

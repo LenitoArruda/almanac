@@ -77,6 +77,7 @@ function isSticky(event: TelemetryEvent): boolean {
     case 'agent.created':
     case 'agent.updated':
     case 'agent.removed':
+    case 'chain.triggered':
       return true;
   }
 }

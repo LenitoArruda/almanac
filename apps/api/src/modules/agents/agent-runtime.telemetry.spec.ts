@@ -163,6 +163,88 @@ describe('run telemetry emitted by the runtime (spec 026)', () => {
     });
   });
 
+  describe('chained trigger events (spec 029)', () => {
+    const origin = {
+      ...agent,
+      trigger: { agent: { enabled: true, agentId: target.id } },
+    };
+    const chainEvents = (events: TelemetryEvent[]) =>
+      events.filter((event) => event.type === 'chain.triggered');
+
+    it('announces an accepted trigger on the origin channel, before the target run (CA3)', async () => {
+      const { service, events, agents } = setup();
+      agents.findById.mockResolvedValue(target);
+      generate.mockResolvedValue(final('secret answer of A'));
+      await service.triggerNextAgent(origin, 'secret answer of A', 0);
+      await flush();
+      expect(chainEvents(events)).toEqual([
+        expect.objectContaining({
+          type: 'chain.triggered',
+          agentId: agent.id,
+          targetAgentId: target.id,
+          outcome: 'accepted',
+          reason: null,
+          depth: 1,
+        }),
+      ]);
+      const types = events.map((event) => event.type);
+      expect(types.indexOf('chain.triggered')).toBeLessThan(
+        types.indexOf('run.started'),
+      );
+      expect(JSON.stringify(chainEvents(events))).not.toContain('secret');
+    });
+
+    it('refuses without a run on the target when it is inactive or elsewhere (CA4)', async () => {
+      const { service, events, agents, runs } = setup();
+      agents.findById.mockResolvedValue({ ...target, status: 'draft' });
+      await service.triggerNextAgent(origin, 'out', 0);
+      agents.findById.mockResolvedValue({ ...target, ownerId: 'other' });
+      await service.triggerNextAgent(origin, 'out', 0);
+      await flush();
+      expect(chainEvents(events)).toMatchObject([
+        { outcome: 'refused', reason: 'target_inactive' },
+        { outcome: 'refused', reason: 'target_inactive' },
+      ]);
+      expect(events.some((event) => event.type === 'run.started')).toBe(false);
+      expect(runs.last()).toBeUndefined();
+    });
+
+    it('refuses at the maximum chain depth (CA4)', async () => {
+      const { service, events, agents } = setup();
+      agents.findById.mockResolvedValue(target);
+      await service.triggerNextAgent(origin, 'out', 5);
+      await flush();
+      expect(chainEvents(events)).toMatchObject([
+        { outcome: 'refused', reason: 'depth_limit', depth: 6 },
+      ]);
+      expect(events.some((event) => event.type === 'run.started')).toBe(false);
+    });
+
+    it('refuses an output the input guardrail blocks, without its content (CA4, CA7)', async () => {
+      const { service, events, agents } = setup();
+      agents.findById.mockResolvedValue(target);
+      const secret = 'sk-live-abcdefghijklmnop1234567890';
+      await service.triggerNextAgent(origin, `the key is ${secret}`, 0);
+      await flush();
+      expect(chainEvents(events)).toMatchObject([
+        { outcome: 'refused', reason: 'guardrail' },
+      ]);
+      expect(generate).not.toHaveBeenCalled();
+      expect(JSON.stringify(events)).not.toContain(secret);
+    });
+
+    it('does not change the chain when telemetry fails', async () => {
+      const { service, telemetry, agents, runs } = setup();
+      telemetry.publishAgent = () => {
+        throw new Error('bus is down');
+      };
+      agents.findById.mockResolvedValue(target);
+      generate.mockResolvedValue(final('chained'));
+      await service.triggerNextAgent(origin, 'out', 0);
+      expect(runs.last()?.status).toBe('succeeded');
+    });
+  });
+
   it('shows pending, approved and the final states of an approval, in order (CA5)', async () => {
     const { service, events, runs } = setup();
     const gated = { ...agent, requiresApproval: true };

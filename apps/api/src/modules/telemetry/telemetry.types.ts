@@ -1,5 +1,5 @@
 import type { RunState } from '../agents/agent-loop.js';
-import type { AgentStatus } from '../agents/agent.types.js';
+import type { AgentStatus, AgentTrigger } from '../agents/agent.types.js';
 import type { AgentRunSource } from '../agents/agent-runs.repository.js';
 import type {
   GuardrailCategory,
@@ -27,6 +27,12 @@ export type LiveAgentStatus = 'active' | 'inactive';
 
 export function liveStatusOf(status: AgentStatus): LiveAgentStatus {
   return status === 'active' ? 'active' : 'inactive';
+}
+
+/** The target of an enabled "Agent" trigger (spec 005), or null. */
+export function chainTargetOf(trigger: AgentTrigger | null): string | null {
+  const chain = trigger?.agent;
+  return chain?.enabled ? chain.agentId : null;
 }
 
 /** `starting`: the run is recorded but the loop has not reported a state yet. */
@@ -110,13 +116,42 @@ export type AgentCreatedEvent = EventBase & {
   type: 'agent.created';
   name: string;
   status: LiveAgentStatus;
+  /** The agent its enabled "Agent" trigger runs next (spec 029); null when none. */
+  chainTargetId?: string | null;
 };
 export type AgentUpdatedEvent = EventBase & {
   type: 'agent.updated';
   name: string;
   status: LiveAgentStatus;
+  /** Same as in `agent.created`; how the chain lines follow a trigger change live. */
+  chainTargetId?: string | null;
 };
 export type AgentRemovedEvent = EventBase & { type: 'agent.removed' };
+
+/** Why a chained trigger did not start the target (spec 029). Never the content. */
+export type ChainRefusalReason =
+  | 'target_inactive'
+  | 'depth_limit'
+  | 'input_too_large'
+  | 'capacity'
+  | 'guardrail';
+
+/**
+ * An "Agent" trigger fired at the end of a successful run (spec 029). It is
+ * published on the channel of the ORIGIN agent (`agentId`): subscribers of that
+ * agent hear it, and it carries ids and an outcome only, never input or output.
+ * `accepted`: the target run follows (its own `run.started` has this agent as
+ * `originAgentId`). `refused`: no run is started on the target for that reason,
+ * except `guardrail`, where the target records a blocked run (spec 018).
+ */
+export type ChainTriggeredEvent = EventBase & {
+  type: 'chain.triggered';
+  targetAgentId: string;
+  outcome: 'accepted' | 'refused';
+  reason: ChainRefusalReason | null;
+  /** Depth of the chain the target run would have (the origin's depth + 1). */
+  depth: number;
+};
 
 export type TelemetryEvent =
   | RunStartedEvent
@@ -124,7 +159,8 @@ export type TelemetryEvent =
   | RunFinishedEvent
   | AgentCreatedEvent
   | AgentUpdatedEvent
-  | AgentRemovedEvent;
+  | AgentRemovedEvent
+  | ChainTriggeredEvent;
 
 export type TelemetryChannel = 'agent' | 'account';
 
@@ -149,6 +185,8 @@ export type LiveAgentSnapshot = {
   id: string;
   name: string;
   status: LiveAgentStatus;
+  /** The agent its enabled "Agent" trigger runs next (spec 029), so chain lines exist on load. */
+  chainTargetId?: string | null;
   /** Events of this agent with `seq` at or below it are already reflected here. */
   seq: number;
   /** Runs `running` or `awaiting_approval`, most recent first (at most 10). */

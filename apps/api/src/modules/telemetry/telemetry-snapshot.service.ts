@@ -14,6 +14,7 @@ import {
 import { TelemetryService } from './telemetry.service.js';
 import {
   isTerminalRunState,
+  chainTargetOf,
   liveStatusOf,
   type LiveAgentSnapshot,
   type LiveRunView,
@@ -89,6 +90,7 @@ export class TelemetrySnapshotService {
         id: agent.id,
         name: agent.name,
         status: liveStatusOf(agent.status),
+        chainTargetId: chainTargetOf(agent.trigger),
         seq: seqs.get(agent.id) ?? 0,
         activeRuns: active.slice(0, MAX_ACTIVE_RUNS_LISTED),
         activeRunCount: active.length,
