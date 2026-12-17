@@ -95,6 +95,42 @@ Para mudanças nos evals (spec 019):
    Resultado: <ok | falha>
 ```
 
+Para mudanças na telemetria ao vivo (spec 026):
+
+```md
+1. Ação: com a API (`bun run dev`) e o web no ar, entrar no console e abrir **Live agents** (/live)
+   Esperado: carregando, depois todos os agentes da conta com nome, ativo/inativo e estado; indicador "Connected"; conta sem agentes mostra o vazio com "New agent"
+   Resultado: <ok | falha>
+
+2. Ação: em outra aba, executar um agente (painel Run); depois disparar o webhook e (se houver) o cron
+   Esperado: a linha percorre os estados do loop até o final sem recarregar; a origem (Manual, Webhook, Schedule) fica visível; o estado final permanece
+   Resultado: <ok | falha>
+
+3. Ação: agente com "Require approval": rodar, ver "Awaiting approval", aprovar (e noutro run rejeitar)
+   Esperado: a linha mostra awaiting approval, depois os estados do run aprovado, ou "Rejected"
+   Resultado: <ok | falha>
+
+4. Ação: provocar um bloqueio de guardrail (entrada com uma chave `sk-...`)
+   Esperado: "Blocked" com "blocked at input (credentials)"; nenhum texto da entrada na página nem no tráfego WebSocket (DevTools > Network > WS)
+   Resultado: <ok | falha>
+
+5. Ação: criar, renomear, desativar e remover um agente (inclusive por outro cliente ou pelo MCP)
+   Esperado: a lista reflete cada mudança sem recarregar
+   Resultado: <ok | falha>
+
+6. Ação: derrubar a API e subi-la de novo com a página aberta
+   Esperado: "Reconnecting" (e "Disconnected" com "Retry now" após várias falhas), a lista segue visível como último estado conhecido; ao voltar, reconecta sozinha e o estado atual aparece, sem duplicar linhas
+   Resultado: <ok | falha>
+
+7. Ação: sair da conta (ou expirar a sessão) com a página aberta
+   Esperado: a conexão fecha em até 30 s e o console leva ao login
+   Resultado: <ok | falha>
+
+8. Ação: tentar conectar sem cookie ou com `Origin` diferente (ex.: um cliente `ws` de linha de comando)
+   Esperado: recusado com 401 (sem sessão) ou 403 (outra origem); assinar o ID de agente de outra conta devolve `refused` igual ao de um ID inexistente
+   Resultado: <ok | falha>
+```
+
 Para mudanças de UI (`apps/web`):
 
 - validar desktop (1440 px) e mobile (360 px), nos temas claro e escuro
