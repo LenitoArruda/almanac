@@ -1,6 +1,14 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import {
   getLiveSnapshot,
+  type ChainTriggeredEvent,
   type LiveSnapshot,
   type TelemetryChannel,
   type TelemetryEvent,
@@ -8,9 +16,11 @@ import {
 import {
   applyEvent,
   applySnapshot,
+  chainLinksOf,
   EMPTY_STATE,
   rowsOf,
   type AgentRow,
+  type ChainLink,
   type LiveState,
 } from "@/lib/live-agents";
 import {
@@ -32,6 +42,8 @@ function reduce(state: LiveState, action: Action): LiveState {
 
 export type LiveAgents = {
   rows: AgentRow[];
+  /** The configured "Agent" triggers as lines between two agents (spec 029). */
+  links: ChainLink[];
   /** `loading` until the first complete state; `error` when it could not be loaded. */
   status: "loading" | "ready" | "error";
   connection: ConnectionStatus;
@@ -39,6 +51,14 @@ export type LiveAgents = {
   retry: () => void;
   /** Reconnects right away. */
   reconnect: () => void;
+};
+
+export type LiveAgentsExtra = {
+  /**
+   * A chained trigger fired (spec 029). Called for events that arrive live only,
+   * never for the ones buffered while the state was being synchronized.
+   */
+  onChain?: (event: ChainTriggeredEvent) => void;
 };
 
 const ACK_TIMEOUT_MS = 5000;
@@ -49,13 +69,20 @@ const ACK_TIMEOUT_MS = 5000;
  * agent and reads the state again, so no event can fall between the two; events
  * that arrive meanwhile wait and are applied on top (CA14).
  */
-export function useLiveAgents(socketOptions?: SocketOptions): LiveAgents {
+export function useLiveAgents(
+  socketOptions?: SocketOptions,
+  extra?: LiveAgentsExtra,
+): LiveAgents {
   const [state, dispatch] = useReducer(reduce, EMPTY_STATE);
   const [status, setStatus] = useState<LiveAgents["status"]>("loading");
   const [connection, setConnection] = useState<ConnectionStatus>("connecting");
   const [attempt, setAttempt] = useState(0);
   const socketRef = useRef<ReconnectingSocket | null>(null);
   const optionsRef = useRef(socketOptions);
+  const onChainRef = useRef(extra?.onChain);
+  useEffect(() => {
+    onChainRef.current = extra?.onChain;
+  });
 
   useEffect(() => {
     let alive = true;
@@ -112,7 +139,7 @@ export function useLiveAgents(socketOptions?: SocketOptions): LiveAgents {
         dispatch({ type: "snapshot", snapshot, replace: true });
         const queued = buffer;
         buffer = null;
-        for (const item of queued) handle(item.channel, item.event);
+        for (const item of queued) handle(item.channel, item.event, true);
         setStatus("ready");
       } catch {
         if (!alive || mine !== generation) return;
@@ -131,8 +158,17 @@ export function useLiveAgents(socketOptions?: SocketOptions): LiveAgents {
       }
     }
 
-    function handle(channel: TelemetryChannel, event: TelemetryEvent) {
+    function handle(
+      channel: TelemetryChannel,
+      event: TelemetryEvent,
+      replayed = false,
+    ) {
       dispatch({ type: "event", channel, event });
+      if (event.type === "chain.triggered") {
+        // A replayed pulse is old news: the lines already show the state.
+        if (!replayed) onChainRef.current?.(event);
+        return;
+      }
       if (
         channel === "account" &&
         event.type === "agent.created" &&
@@ -196,5 +232,7 @@ export function useLiveAgents(socketOptions?: SocketOptions): LiveAgents {
   }, []);
   const reconnect = useCallback(() => socketRef.current?.retryNow(), []);
 
-  return { rows: rowsOf(state), status, connection, retry, reconnect };
+  const rows = useMemo(() => rowsOf(state), [state]);
+  const links = useMemo(() => chainLinksOf(state), [state]);
+  return { rows, links, status, connection, retry, reconnect };
 }

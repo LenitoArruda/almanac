@@ -64,6 +64,7 @@ import { RunDeadline } from './run-deadline.js';
 import { LimitReachedError, type RunLimits } from './run-limits.config.js';
 import { TokenMeter } from './run-meter.js';
 import { RunTelemetry } from '../telemetry/run-telemetry.js';
+import type { ChainRefusalReason } from '../telemetry/telemetry.types.js';
 import { TelemetryService } from '../telemetry/telemetry.service.js';
 
 export type AgentInvocationInput = {
@@ -1090,21 +1091,29 @@ export class AgentRuntimeService {
     const targetId = agent.trigger?.agent?.agentId;
     if (!targetId) return;
     const label = `Agent trigger ${agent.id} -> ${targetId}`;
-    if (depth + 1 > this.chainMaxDepth) {
+    const chainDepth = depth + 1;
+    const announce = (
+      outcome: 'accepted' | 'refused',
+      reason: ChainRefusalReason | null,
+    ) => this.announceChain(agent, targetId, outcome, reason, chainDepth);
+    if (chainDepth > this.chainMaxDepth) {
       this.logger.warn(
         `${label} skipped: chain depth limit (${this.chainMaxDepth}) reached`,
       );
+      announce('refused', 'depth_limit');
       return;
     }
     try {
       const target = await this.agentsRepository.findById(targetId);
+      // A chain never crosses accounts, even if the data was edited by hand (spec 016, CA8).
       if (!target || target.status !== 'active') {
         this.logger.warn(`${label} skipped: target missing or not active`);
+        announce('refused', 'target_inactive');
         return;
       }
-      // A chain never crosses accounts, even if the data was edited by hand (spec 016, CA8).
       if (target.ownerId !== agent.ownerId) {
         this.logger.warn(`${label} skipped: target belongs to another account`);
+        announce('refused', 'target_inactive');
         return;
       }
       if (output.length > this.limits.maxInputChars) {
@@ -1114,14 +1123,27 @@ export class AgentRuntimeService {
           reason: 'input_too_large:agent',
         });
         this.logger.warn(`${label} skipped: the output is too large to chain`);
+        announce('refused', 'input_too_large');
         return;
       }
       const lease = this.admitOrDrop(target, 'agent');
-      if (!lease) return;
+      if (!lease) {
+        announce('refused', 'capacity');
+        return;
+      }
       try {
+        // The input guardrail is applied again by `execute`, which also records
+        // the blocked run (spec 018); this only tells the live view it was refused.
+        const blocked =
+          checkRunInput(output, []) ??
+          (checkAgentInstructions(target.instructions) ? 'blocked' : null);
+        announce(
+          blocked ? 'refused' : 'accepted',
+          blocked ? 'guardrail' : null,
+        );
         await this.execute(target, 'agent', output, {
           agentId: agent.id,
-          depth: depth + 1,
+          depth: chainDepth,
         });
       } finally {
         lease.release();
@@ -1134,6 +1156,27 @@ export class AgentRuntimeService {
       }
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`${label} failed: ${message}`);
+    }
+  }
+
+  /** Live telemetry of a chained trigger (spec 029): ids and outcome, never content. */
+  private announceChain(
+    agent: AgentRecord,
+    targetAgentId: string,
+    outcome: 'accepted' | 'refused',
+    reason: ChainRefusalReason | null,
+    depth: number,
+  ): void {
+    try {
+      this.telemetry?.publishAgent(agent.ownerId, agent.id, {
+        type: 'chain.triggered',
+        targetAgentId,
+        outcome,
+        reason,
+        depth,
+      });
+    } catch {
+      // Telemetry never affects a run (spec 026, CA16).
     }
   }
 

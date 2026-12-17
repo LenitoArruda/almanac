@@ -125,7 +125,7 @@ Para mudanças no escritório 3D (spec 027):
 
 Para a caminhada e o balão (spec 028):
 
-```md
+````md
 1. Ação: executar um agente com tools (manual) com /office aberto
    Esperado: o robô anda pelos corredores até a estação de ferramentas ao agir/observar (sem atravessar mesas), mostra o balão com ação e motivo (truncados) e, ao terminar o run, volta à mesa; o estado final (ícone e balão discreto) permanece até o próximo run
    Resultado: <ok | falha>
@@ -149,7 +149,34 @@ Para a caminhada e o balão (spec 028):
 6. Ação: com 30 agentes ativos andando e `?fps=1`, medir os quadros por segundo em máquina real com a janela visível
    Esperado: 60 fps ou mais (CA8); sem GPU real o resultado não vale
    Resultado: <ok | falha | não verificado>
+   Para mudanças nas linhas de encadeamento do escritório 3D (spec 029):
+
+```md
+1. Ação: criar agentes A, B e C, com A -> B e B -> C no trigger "Agent", e abrir **3D office**
+   Esperado: duas linhas discretas e curvas, A para B e B para C, já visíveis ao carregar
+   Resultado: <ok | falha>
+
+2. Ação: com a cena aberta, remover o trigger de A, recriá-lo apontando para C e remover o agente C
+   Esperado: a linha some, reaparece apontando para C e some quando o destino é removido, sem recarregar
+   Resultado: <ok | falha>
+
+3. Ação: executar A (painel Run)
+   Esperado: ao fim de A, um pulso percorre A para B e B ganha o run; depois um pulso percorre B para C, em ordem
+   Resultado: <ok | falha>
+
+4. Ação: desativar B e executar A; depois baixar `AGENT_CHAIN_MAX_DEPTH` para 1 e executar A com A -> B -> C ativos
+   Esperado: o pulso para no meio da linha com uma marca laranja e B não ganha run (destino inativo); na profundidade máxima, o pulso de B para C para antes de C
+   Resultado: <ok | falha>
+
+5. Ação: ativar "reduzir movimento" no sistema operacional e repetir o passo 3
+   Esperado: sem esfera em movimento: a linha fica destacada por cerca de 1 s e volta ao normal
+   Resultado: <ok | falha>
+
+6. Ação: selecionar A ou B e observar a linha entre eles
+   Esperado: a linha fica mais visível enquanto um dos dois está selecionado
+   Resultado: <ok | falha>
 ```
+````
 
 Para mudanças na telemetria ao vivo (spec 026):
 

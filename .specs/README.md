@@ -48,4 +48,4 @@ Uma spec está pronta para implementação quando:
 - [`026-agents-live-telemetry.md`](./026-agents-live-telemetry.md) — Telemetria dos agentes por WebSocket (canal por agente e canal da conta) e página "Live agents" em lista, atualizada em tempo real. Fatia 1 de 4 do épico do escritório 3D ([mapa](../.plans/026-agents-live-office-breakdown.md)). `done`
 - [`027-agents-3d-office-scene.md`](./027-agents-3d-office-scene.md) — Escritório 3D em tela cheia (Three.js, visto de cima) com um robô por agente, estado por aparência e painel de detalhes ao clicar. Fatia 2 de 4. `done`
 - [`028-agents-office-motion.md`](./028-agents-office-motion.md) — Robôs que caminham entre estações conforme o estado e balão de fala com o raciocínio da etapa. Fatia 3 de 4. `done`
-- [`029-agents-chain-visualization.md`](./029-agents-chain-visualization.md) — Linhas de encadeamento entre agentes e pulso quando um dispara o outro. Fatia 4 de 4. `approved`
+- [`029-agents-chain-visualization.md`](./029-agents-chain-visualization.md) — Linhas de encadeamento entre agentes e pulso quando um dispara o outro. Fatia 4 de 4. `done`

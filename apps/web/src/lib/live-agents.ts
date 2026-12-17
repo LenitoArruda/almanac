@@ -26,6 +26,8 @@ export type AgentLive = {
   status: LiveAgentStatus;
   /** When the name/status were last confirmed (ISO); older events are ignored. */
   metaAt: string;
+  /** Target of the enabled "Agent" trigger (spec 029), confirmed at `metaAt`. */
+  chainTargetId?: string | null;
   runs: Record<string, RunLive>;
 };
 
@@ -92,6 +94,9 @@ function fromSnapshotAgent(
     name: keepMeta ? previous.name : agent.name,
     status: keepMeta ? previous.status : agent.status,
     metaAt: keepMeta ? previous.metaAt : serverTime,
+    chainTargetId: keepMeta
+      ? previous.chainTargetId
+      : (agent.chainTargetId ?? null),
     runs: prune(runs),
   };
 }
@@ -192,6 +197,7 @@ export function applyEvent(
             name: event.name,
             status: event.status,
             metaAt: event.at,
+            chainTargetId: event.chainTargetId ?? null,
             runs: {},
           },
         },
@@ -224,10 +230,18 @@ export function applyEvent(
           name: event.name,
           status: event.status,
           metaAt: event.at,
+          // An event from before spec 029 has no field: keep what is known.
+          chainTargetId:
+            event.chainTargetId === undefined
+              ? agent.chainTargetId
+              : event.chainTargetId,
         },
       },
     };
   }
+
+  // A chain pulse is transient (the scene animates it); it changes no state.
+  if (event.type === "chain.triggered") return state;
 
   const updated = applyRunEvent(agent, event);
   if (updated === agent) return state;
@@ -265,4 +279,27 @@ export function rowsOf(state: LiveState): AgentRow[] {
       run: displayRunOf(agent),
       activeCount: activeRunsOf(agent).length,
     }));
+}
+
+/** One chain line: an enabled "Agent" trigger whose two agents are both in the office (spec 029). */
+export type ChainLink = {
+  /** Stable key of the link, `origin>target`. */
+  id: string;
+  originId: string;
+  targetId: string;
+};
+
+/** The chain lines of the current state, ordered by id; a link to an unknown agent is left out. */
+export function chainLinksOf(state: LiveState): ChainLink[] {
+  const links: ChainLink[] = [];
+  for (const agent of Object.values(state.agents)) {
+    const targetId = agent.chainTargetId;
+    if (!targetId || targetId === agent.id || !state.agents[targetId]) continue;
+    links.push({
+      id: `${agent.id}>${targetId}`,
+      originId: agent.id,
+      targetId,
+    });
+  }
+  return links.sort((a, b) => a.id.localeCompare(b.id));
 }

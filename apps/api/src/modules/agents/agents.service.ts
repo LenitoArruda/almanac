@@ -48,7 +48,7 @@ import {
   isPendingApproval,
 } from './agent-runtime.service.js';
 import { TelemetryService } from '../telemetry/telemetry.service.js';
-import { liveStatusOf } from '../telemetry/telemetry.types.js';
+import { chainTargetOf, liveStatusOf } from '../telemetry/telemetry.types.js';
 
 /** Result of `POST /agents/:id/run`: the answer, or a run waiting for approval (spec 015). */
 export type RunResult =
@@ -180,6 +180,7 @@ export class AgentsService {
       type,
       name: record.name,
       status: liveStatusOf(record.status),
+      chainTargetId: chainTargetOf(record.trigger),
     } as const;
     this.telemetry?.publishAccount(record.ownerId, record.id, body);
     // The agent's own channel only needs to hear about changes.

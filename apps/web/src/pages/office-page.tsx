@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLiveAgents } from "@/hooks/live-agents";
 import { useOfficeQuality, useSceneTheme } from "@/hooks/office";
+import { ChainPulseTracker, PulseFeed } from "@/lib/office/chain";
 import { buildMotion } from "@/lib/office/motion";
 import { buildRobots } from "@/lib/office/robots";
 import { QUALITY_LABEL, type QualityChoice } from "@/lib/office/quality";
@@ -73,7 +74,19 @@ function EmptyOffice() {
  * to the live list from spec 026, with the same details panel.
  */
 export function OfficePage() {
-  const { rows, status, connection, retry, reconnect } = useLiveAgents();
+  // Chain pulses (spec 029): the hook hands over live events, the tracker orders and
+  // de-duplicates them, and the scene listens on the feed.
+  const [pulseFeed] = useState(() => new PulseFeed());
+  const [pulseTracker] = useState(() => new ChainPulseTracker());
+  const { rows, links, status, connection, retry, reconnect } = useLiveAgents(
+    undefined,
+    {
+      onChain: (event) => {
+        const pulse = pulseTracker.accept(event, Date.now());
+        if (pulse) pulseFeed.emit(pulse);
+      },
+    },
+  );
   const quality = useOfficeQuality();
   const theme = useSceneTheme();
   const [params] = useSearchParams();
@@ -165,6 +178,8 @@ export function OfficePage() {
               motion={motion}
               selectedId={selectedId}
               onSelect={select}
+              chainLinks={links}
+              pulseFeed={pulseFeed}
               quality={quality}
               theme={theme}
               showStats={params.get("fps") === "1"}

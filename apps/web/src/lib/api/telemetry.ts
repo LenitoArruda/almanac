@@ -42,6 +42,8 @@ export type LiveAgentSnapshot = {
   id: string;
   name: string;
   status: LiveAgentStatus;
+  /** The agent its enabled "Agent" trigger runs next (spec 029); null or absent when none. */
+  chainTargetId?: string | null;
   seq: number;
   activeRuns: LiveRunView[];
   activeRunCount: number;
@@ -84,13 +86,35 @@ export type TelemetryEvent =
       type: "agent.created";
       name: string;
       status: LiveAgentStatus;
+      chainTargetId?: string | null;
     })
   | (EventBase & {
       type: "agent.updated";
       name: string;
       status: LiveAgentStatus;
+      chainTargetId?: string | null;
     })
-  | (EventBase & { type: "agent.removed" });
+  | (EventBase & { type: "agent.removed" })
+  | ChainTriggeredEvent;
+
+export type ChainRefusalReason =
+  | "target_inactive"
+  | "depth_limit"
+  | "input_too_large"
+  | "capacity"
+  | "guardrail";
+
+/**
+ * An "Agent" trigger fired (spec 029), published on the channel of the origin
+ * agent (`agentId`). Ids and outcome only: never input or output.
+ */
+export type ChainTriggeredEvent = EventBase & {
+  type: "chain.triggered";
+  targetAgentId: string;
+  outcome: "accepted" | "refused";
+  reason: ChainRefusalReason | null;
+  depth: number;
+};
 
 export type TelemetryChannel = "agent" | "account";
 

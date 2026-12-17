@@ -141,4 +141,140 @@ describe('live telemetry', () => {
     expect((response.body as LiveSnapshot).agents).toEqual([]);
     expect(published.some((item) => item.accountId === other.id)).toBe(false);
   });
+
+  describe('chained triggers (spec 029)', () => {
+    const chainsOf = (): Extract<
+      TelemetryEvent,
+      { type: 'chain.triggered' }
+    >[] =>
+      published.flatMap((item) =>
+        item.event.type === 'chain.triggered' ? [item.event] : [],
+      );
+
+    it('[flow:telemetry] pulses A to B and then B to C, in order, without any content', async () => {
+      const c = await flow.createAgent({ name: 'Chain C' });
+      const b = await flow.createAgent({
+        name: 'Chain B',
+        trigger: { agent: { enabled: true, agentId: c } },
+      });
+      const a = await flow.createAgent({
+        name: 'Chain A',
+        trigger: { agent: { enabled: true, agentId: b } },
+      });
+      generate
+        .mockResolvedValueOnce(finish('answer of A'))
+        .mockResolvedValueOnce(finish('answer of B'))
+        .mockResolvedValueOnce(finish('answer of C'));
+      await flow.api
+        .post(`/agents/${a}/run`)
+        .send({ input: 'Start the chain' })
+        .expect(200);
+      await vi.waitFor(async () => {
+        expect(await flow.history(c)).toHaveLength(1);
+      });
+      await flush();
+
+      expect(
+        chainsOf().map((e) => [e.agentId, e.targetAgentId, e.outcome]),
+      ).toEqual([
+        [a, b, 'accepted'],
+        [b, c, 'accepted'],
+      ]);
+      expect(chainsOf().map((e) => e.depth)).toEqual([1, 2]);
+      // The pulse of a link comes before the target run it started.
+      const order = published.map((item) => item.event);
+      const firstPulse = order.findIndex((e) => e.type === 'chain.triggered');
+      const bStarted = order.findIndex(
+        (e) => e.type === 'run.started' && e.agentId === b,
+      );
+      expect(firstPulse).toBeLessThan(bStarted);
+      expect(JSON.stringify(chainsOf())).not.toMatch(
+        /answer of|Start the chain/,
+      );
+      expect(published.every((item) => item.accountId === flow.a.id)).toBe(
+        true,
+      );
+    });
+
+    it('[flow:telemetry] reports a refused trigger, with no run on the inactive target', async () => {
+      const target = await flow.createAgent({ name: 'Chain target' });
+      const origin = await flow.createAgent({
+        name: 'Chain origin',
+        trigger: { agent: { enabled: true, agentId: target } },
+      });
+      await flow.api
+        .patch(`/agents/${target}`)
+        .send({ status: 'draft' })
+        .expect(200);
+      generate.mockResolvedValueOnce(finish('done'));
+      await flow.api
+        .post(`/agents/${origin}/run`)
+        .send({ input: 'Go' })
+        .expect(200);
+      await vi.waitFor(() => expect(chainsOf()).toHaveLength(1));
+      await flush();
+      expect(chainsOf()[0]).toMatchObject({
+        agentId: origin,
+        targetAgentId: target,
+        outcome: 'refused',
+        reason: 'target_inactive',
+      });
+      expect(await flow.history(target)).toEqual([]);
+      expect(
+        typesOf(target).some((event) => event.type === 'run.started'),
+      ).toBe(false);
+    });
+
+    it('[flow:telemetry] gives the configured chains in the snapshot and follows a change of the trigger', async () => {
+      const target = await flow.createAgent({ name: 'Linked target' });
+      const origin = await flow.createAgent({
+        name: 'Linked origin',
+        trigger: { agent: { enabled: true, agentId: target } },
+      });
+      const targetOf = async () =>
+        (await snapshot()).agents.find((agent) => agent.id === origin)
+          ?.chainTargetId;
+      expect(await targetOf()).toBe(target);
+
+      await flow.api
+        .patch(`/agents/${origin}`)
+        .send({ trigger: null })
+        .expect(200);
+      await flush();
+      expect(await targetOf()).toBeNull();
+      const updates = published
+        .filter((item) => item.channel === 'account')
+        .map((item) => item.event)
+        .filter((event) => event.type === 'agent.updated');
+      expect(updates.at(-1)).toMatchObject({
+        agentId: origin,
+        chainTargetId: null,
+      });
+    });
+
+    it('[flow:telemetry] does not deliver the chain of one account to another', async () => {
+      const target = await flow.createAgent({ name: 'Private target' });
+      const origin = await flow.createAgent({
+        name: 'Private origin',
+        trigger: { agent: { enabled: true, agentId: target } },
+      });
+      const other = await signUpAndLogin(flow.env, 'other-chain@example.com');
+      generate.mockResolvedValue(finish('done'));
+      await flow.api
+        .post(`/agents/${origin}/run`)
+        .send({ input: 'Go' })
+        .expect(200);
+      await vi.waitFor(() => expect(chainsOf()).toHaveLength(1));
+      expect(
+        published
+          .filter((item) => item.event.type === 'chain.triggered')
+          .every((item) => item.accountId === flow.a.id),
+      ).toBe(true);
+      const response = await request(flow.env.http())
+        .get('/telemetry/agents')
+        .set('Cookie', other.cookie)
+        .expect(200);
+      expect(JSON.stringify(response.body)).not.toContain(target);
+    });
+  });
 });
