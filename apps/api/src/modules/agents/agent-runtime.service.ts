@@ -6,6 +6,7 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  Optional,
   NotFoundException,
 } from '@nestjs/common';
 import { Agent } from '@mastra/core/agent';
@@ -62,6 +63,8 @@ import {
 import { RunDeadline } from './run-deadline.js';
 import { LimitReachedError, type RunLimits } from './run-limits.config.js';
 import { TokenMeter } from './run-meter.js';
+import { RunTelemetry } from '../telemetry/run-telemetry.js';
+import { TelemetryService } from '../telemetry/telemetry.service.js';
 
 export type AgentInvocationInput = {
   source: 'webhook' | 'cron';
@@ -390,7 +393,27 @@ export class AgentRuntimeService {
     private readonly runAdmission: RunAdmission = new RunAdmission(),
     private readonly securityLog?: SecurityLog,
     private readonly ruleVerifier: OutputRuleVerifier = new OutputRuleVerifier(),
+    @Optional() private readonly telemetry?: TelemetryService,
   ) {}
+
+  /** Live telemetry of one run (spec 026); nothing without a recorded run. */
+  private telemetryFor(
+    agent: AgentRecord,
+    runId: string | null,
+    source: AgentRunSource,
+    origin?: { agentId: string } | null,
+    startedAt?: string,
+  ): RunTelemetry | undefined {
+    if (!runId || !this.telemetry) return undefined;
+    return new RunTelemetry(this.telemetry, {
+      accountId: agent.ownerId,
+      agentId: agent.id,
+      runId,
+      source,
+      originAgentId: origin?.agentId ?? null,
+      ...(startedAt ? { startedAt } : {}),
+    });
+  }
 
   private get chainMaxDepth(): number {
     return positiveInt(
@@ -594,6 +617,8 @@ export class AgentRuntimeService {
       // Without a stored run there is nothing a human could approve later.
       throw new AgentRunFailedError('Could not record the run for approval');
     }
+    const tel = this.telemetryFor(agent, runId, source, origin);
+    tel?.started();
     const transitions: RunTransition[] = [];
     const move = (
       from: RunTransition['from'],
@@ -611,11 +636,16 @@ export class AgentRuntimeService {
       });
     };
     move(null, 'planning', 'run started; approval required');
-    await this.recordProgress(runId, agent, {
-      state: 'planning',
-      iterations: 0,
-      transitions: [...transitions],
-    });
+    await this.recordProgress(
+      runId,
+      agent,
+      {
+        state: 'planning',
+        iterations: 0,
+        transitions: [...transitions],
+      },
+      tel,
+    );
     const bounds = this.newBounds();
     try {
       const tools = describeEnabledTools(effectiveToolIds(agent.tools));
@@ -658,6 +688,13 @@ export class AgentRuntimeService {
             block: { stage: 'output', category: blocked.category },
           })
           .catch((recordError: unknown) => this.warnRecord(agent, recordError));
+        tel?.finish({
+          state: 'blocked',
+          transitions,
+          durationMs: Date.now() - startedAt,
+          iterations: 0,
+          block: { stage: 'output', category: blocked.category },
+        });
         this.reportBlocked(agent, runId, 'output', blocked.category);
         throw new RunBlockedError('output', blocked.category);
       }
@@ -673,6 +710,8 @@ export class AgentRuntimeService {
         durationMs: Date.now() - startedAt,
         usage: usageOf(bounds.meter, bounds.truncated),
       });
+      const parked = transitions[transitions.length - 1];
+      if (parked) tel?.transition(parked);
       this.logger.log(
         `Agent ${agent.id} (${agent.name}) via ${source} is waiting for approval (run ${runId})`,
       );
@@ -697,6 +736,12 @@ export class AgentRuntimeService {
       } catch (recordError) {
         this.warnRecord(agent, recordError);
       }
+      tel?.finish({
+        state: limit ? 'exhausted' : 'failed',
+        transitions,
+        durationMs: Date.now() - startedAt,
+        iterations: 0,
+      });
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`Agent ${agent.id} planning failed: ${message}`);
       throw limit ? new AgentRunFailedError(limit.reason) : error;
@@ -747,27 +792,38 @@ export class AgentRuntimeService {
     decidedBy: string,
     reason?: string,
   ): Promise<void> {
-    await this.findPendingOrThrow(agent, runId);
+    const pending = await this.findPendingOrThrow(agent, runId);
     const stored = reason
       ? maskSecrets(reason).slice(0, MAX_REJECTION_REASON)
       : null;
+    const transition: RunTransition = {
+      from: 'awaiting_approval',
+      to: 'rejected',
+      reason: stored ? `plan rejected: ${stored}` : 'plan rejected by a human',
+      at: new Date().toISOString(),
+      iteration: null,
+    };
     const rejected = await this.runsRepository.reject(
       runId,
       stored,
-      {
-        from: 'awaiting_approval',
-        to: 'rejected',
-        reason: stored
-          ? `plan rejected: ${stored}`
-          : 'plan rejected by a human',
-        at: new Date().toISOString(),
-        iteration: null,
-      },
+      transition,
       decidedBy,
     );
     if (!rejected) {
       throw new ConflictException('Run is not awaiting approval');
     }
+    this.telemetryFor(
+      agent,
+      runId,
+      pending.source,
+      pending.originAgentId ? { agentId: pending.originAgentId } : null,
+      pending.transitions[0]?.at,
+    )?.finish({
+      state: 'rejected',
+      transitions: [...pending.transitions, transition],
+      durationMs: 0,
+      iterations: 0,
+    });
   }
 
   private async findPendingOrThrow(
@@ -829,6 +885,15 @@ export class AgentRuntimeService {
     const runId = resume
       ? resume.id
       : await this.startRecord(agent, source, prompt, origin, conversationId);
+    const tel = this.telemetryFor(
+      agent,
+      runId,
+      source,
+      origin,
+      resume?.transitions[0]?.at,
+    );
+    // An approved run already announced itself when it started planning.
+    if (!resume) tel?.started();
     const model = this.buildAgent(agent);
     // Notes live only in this run's handle and are dropped when it ends (spec 012).
     const runMemory = this.memoryService.forRun(agent.id);
@@ -957,7 +1022,7 @@ export class AgentRuntimeService {
         actCache = undefined;
         return cache;
       },
-      onChange: (snapshot) => this.recordProgress(runId, agent, snapshot),
+      onChange: (snapshot) => this.recordProgress(runId, agent, snapshot, tel),
       ...(resume
         ? {
             startFrom: {
@@ -975,6 +1040,7 @@ export class AgentRuntimeService {
       outcome,
       Date.now() - startedAt,
       usageOf(meter, bounds.truncated, resume?.usage),
+      tel,
     );
     if (outcome.state === 'blocked' && runId) {
       this.reportBlocked(agent, runId, outcome.stage, outcome.category);
@@ -1133,6 +1199,7 @@ export class AgentRuntimeService {
     runId: string | null,
     agent: AgentRecord,
     snapshot: LoopSnapshot,
+    tel?: RunTelemetry,
   ): Promise<void> {
     if (!runId) return;
     try {
@@ -1141,6 +1208,8 @@ export class AgentRuntimeService {
       // History is best-effort: never let it break the run itself.
       this.warnRecord(agent, error);
     }
+    const latest = snapshot.transitions[snapshot.transitions.length - 1];
+    if (latest) tel?.transition(latest);
   }
 
   private async recordFinish(
@@ -1149,6 +1218,7 @@ export class AgentRuntimeService {
     outcome: LoopOutcome,
     durationMs: number,
     usage: RunUsage,
+    tel?: RunTelemetry,
   ): Promise<void> {
     if (!runId) return;
     const base = { ...outcome.snapshot, durationMs, usage };
@@ -1179,6 +1249,17 @@ export class AgentRuntimeService {
     } catch (error) {
       this.warnRecord(agent, error);
     }
+    tel?.finish({
+      state: outcome.state,
+      transitions: outcome.snapshot.transitions,
+      durationMs,
+      iterations: outcome.snapshot.iterations,
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      ...(outcome.state === 'blocked'
+        ? { block: { stage: outcome.stage, category: outcome.category } }
+        : {}),
+    });
   }
 
   /**
@@ -1246,24 +1327,34 @@ export class AgentRuntimeService {
       conversationId,
     );
     if (runId) {
+      const transitions: RunTransition[] = [
+        {
+          from: null,
+          to: 'blocked',
+          reason: `input blocked by a guardrail (${category})`,
+          at: new Date().toISOString(),
+          iteration: null,
+        },
+      ];
+      const tel = this.telemetryFor(agent, runId, source, origin);
+      tel?.started();
       await this.runsRepository
         .finish(runId, {
           state: 'blocked',
           iterations: 0,
-          transitions: [
-            {
-              from: null,
-              to: 'blocked',
-              reason: `input blocked by a guardrail (${category})`,
-              at: new Date().toISOString(),
-              iteration: null,
-            },
-          ],
+          transitions,
           status: 'blocked',
           durationMs: 0,
           block: { stage: 'input', category },
         })
         .catch((error: unknown) => this.warnRecord(agent, error));
+      tel?.finish({
+        state: 'blocked',
+        transitions,
+        durationMs: 0,
+        iterations: 0,
+        block: { stage: 'input', category },
+      });
     }
     this.reportBlocked(agent, runId, 'input', category);
     this.logger.warn(
@@ -1278,26 +1369,40 @@ export class AgentRuntimeService {
     pending: PendingRun,
     category: GuardrailCategory,
   ): Promise<RunBlockedError> {
+    const transitions: RunTransition[] = [
+      ...pending.transitions,
+      {
+        from: 'awaiting_approval',
+        to: 'blocked',
+        reason: `input blocked by a guardrail (${category})`,
+        at: new Date().toISOString(),
+        iteration: null,
+      },
+    ];
     await this.runsRepository
       .finish(pending.id, {
         state: 'blocked',
         iterations: 0,
-        transitions: [
-          ...pending.transitions,
-          {
-            from: 'awaiting_approval',
-            to: 'blocked',
-            reason: `input blocked by a guardrail (${category})`,
-            at: new Date().toISOString(),
-            iteration: null,
-          },
-        ],
+        transitions,
         status: 'blocked',
         durationMs: 0,
         ...(pending.usage ? { usage: pending.usage } : {}),
         block: { stage: 'input', category },
       })
       .catch((error: unknown) => this.warnRecord(agent, error));
+    this.telemetryFor(
+      agent,
+      pending.id,
+      pending.source,
+      pending.originAgentId ? { agentId: pending.originAgentId } : null,
+      pending.transitions[0]?.at,
+    )?.finish({
+      state: 'blocked',
+      transitions,
+      durationMs: 0,
+      iterations: 0,
+      block: { stage: 'input', category },
+    });
     this.reportBlocked(agent, pending.id, 'input', category);
     return new RunBlockedError('input', category);
   }

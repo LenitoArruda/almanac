@@ -47,6 +47,8 @@ import { SecurityLog } from '../src/modules/auth/security-log.js';
 import { CacheService } from '../src/modules/cache/cache.service.js';
 import { makeCache } from '../src/modules/cache/cache.fakes.js';
 import { McpService } from '../src/modules/mcp/mcp.service.js';
+import { TelemetrySnapshotService } from '../src/modules/telemetry/telemetry-snapshot.service.js';
+import { TelemetryService } from '../src/modules/telemetry/telemetry.service.js';
 import { readRagConfig } from '../src/modules/rag/rag.config.js';
 import { FakeEmbedder, FakeVectorStore } from '../src/modules/rag/rag.fakes.js';
 import { RagService } from '../src/modules/rag/rag.service.js';
@@ -288,6 +290,8 @@ export type EvalApp = {
   scheduler: SchedulerRegistry;
   accounts: InMemoryAccountsStore;
   apiKeys: InMemoryApiKeysStore;
+  /** The live telemetry bus (spec 026); the real runtime and the agents service publish to it. */
+  telemetry: TelemetryService;
   /** The security events written during the test (spec 017 adds run limits, spec 018 guardrail blocks). */
   securityEvents: { type: string; fields: unknown }[];
   controllers: Type[];
@@ -336,6 +340,7 @@ export async function createEvalApp(
   const cache = makeCache();
   const memory = new FakeMemoryStore();
   const scheduler = new SchedulerRegistry();
+  const telemetry = new TelemetryService();
   const ragService = new RagService(
     readRagConfig({}),
     vectors,
@@ -382,12 +387,17 @@ export async function createEvalApp(
       { provide: APP_GUARD, useClass: AuthGuard },
       AgentsService,
       McpService,
+      { provide: TelemetryService, useValue: telemetry },
+      TelemetrySnapshotService,
       { provide: AgentsRepository, useValue: agents },
       {
         provide: AgentRunsRepository,
         useValue: options.realRuntime
           ? runs
-          : { findByAgent: () => Promise.resolve([]) },
+          : {
+              findByAgent: () => Promise.resolve([]),
+              findLiveRuns: () => Promise.resolve([]),
+            },
       },
       options.realRuntime
         ? {
@@ -406,6 +416,8 @@ export async function createEvalApp(
                 directory,
                 admission,
                 securityLog,
+                undefined,
+                telemetry,
               ),
             inject: [RunAdmission, SecurityLog, AccountDirectory],
           }
@@ -452,6 +464,7 @@ export async function createEvalApp(
     scheduler,
     accounts,
     apiKeys,
+    telemetry,
     securityEvents,
     controllers,
     routes: listRoutes(controllers),

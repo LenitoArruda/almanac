@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type {
+  LiveRunRow,
   AgentRunFinish,
   AgentRunProgress,
   AgentRunResponse,
@@ -156,6 +157,39 @@ export class InMemoryAgentRuns {
           void _d;
           return run;
         }),
+    );
+  }
+
+  findLiveRuns(agentIds: string[]): Promise<LiveRunRow[]> {
+    const wanted = new Set(agentIds);
+    const mine = [...this.runs.values()].filter((run) =>
+      wanted.has(run.agentId),
+    );
+    const latest = new Map<string, StoredRun>();
+    for (const run of mine) latest.set(run.agentId, run);
+    return Promise.resolve(
+      mine
+        .filter(
+          (run) =>
+            run.status === 'running' ||
+            run.status === 'awaiting_approval' ||
+            latest.get(run.agentId) === run,
+        )
+        .reverse()
+        .map((run) => ({
+          id: run.id,
+          agentId: run.agentId,
+          source: run.source,
+          status: run.status,
+          state: run.state,
+          iterations: run.iterations,
+          originAgentId: run.originAgentId,
+          createdAt: run.createdAt,
+          lastTransition: run.transitions.at(-1) ?? null,
+          approvalDecision: run.approvalDecision,
+          blockedStage: run.blockedStage,
+          blockedCategory: run.blockedCategory,
+        })),
     );
   }
 

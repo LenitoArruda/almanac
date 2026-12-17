@@ -145,6 +145,25 @@ function usageParams(
     : [null, null, null, null];
 }
 
+/** A run as the live view needs it (spec 026): the current step, never the content. */
+export type LiveRunRow = {
+  id: string;
+  agentId: string;
+  source: AgentRunSource;
+  status: AgentRunStatus;
+  state: RunState | null;
+  iterations: number | null;
+  originAgentId: string | null;
+  createdAt: string;
+  lastTransition: RunTransition | null;
+  approvalDecision: ApprovalDecision | null;
+  blockedStage: GuardrailStage | null;
+  blockedCategory: GuardrailCategory | null;
+};
+
+/** A `running` run older than this is taken as lost (API restart) and not shown as active. */
+export const LIVE_RUNNING_MAX_AGE_HOURS = 1;
+
 @Injectable()
 export class AgentRunsRepository {
   constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
@@ -328,6 +347,63 @@ export class AgentRunsRepository {
       [id, reason, JSON.stringify([transition]), decidedBy],
     );
     return (result.rowCount ?? 0) > 0;
+  }
+
+  /**
+   * Runs the live view shows (spec 026): those running or awaiting approval and
+   * the most recent run of each agent, most recent first. Never reads the
+   * input, output, plan or error of a run.
+   */
+  async findLiveRuns(agentIds: string[]): Promise<LiveRunRow[]> {
+    if (agentIds.length === 0) return [];
+    const result = await this.pool.query<{
+      id: string;
+      agent_id: string;
+      source: AgentRunSource;
+      status: AgentRunStatus;
+      state: RunState | null;
+      iterations: number | null;
+      origin_agent_id: string | null;
+      created_at: Date;
+      last_transition: RunTransition | null;
+      approval_decision: ApprovalDecision | null;
+      blocked_stage: GuardrailStage | null;
+      blocked_category: GuardrailCategory | null;
+    }>(
+      `
+        SELECT r.id, r.agent_id, r.source, r.status, r.state, r.iterations,
+               r.origin_agent_id, r.created_at, r.transitions -> -1 AS last_transition,
+               r.approval_decision, r.blocked_stage, r.blocked_category
+        FROM agent_runs r
+        WHERE r.agent_id = ANY($1::uuid[])
+          AND (
+            r.status = 'awaiting_approval'
+            OR (r.status = 'running' AND r.created_at > NOW() - make_interval(hours => $2))
+            OR r.id IN (
+              SELECT DISTINCT ON (agent_id) id
+              FROM agent_runs
+              WHERE agent_id = ANY($1::uuid[])
+              ORDER BY agent_id, created_at DESC
+            )
+          )
+        ORDER BY r.created_at DESC
+      `,
+      [agentIds, LIVE_RUNNING_MAX_AGE_HOURS],
+    );
+    return result.rows.map((row) => ({
+      id: row.id,
+      agentId: row.agent_id,
+      source: row.source,
+      status: row.status,
+      state: row.state,
+      iterations: row.iterations,
+      originAgentId: row.origin_agent_id,
+      createdAt: row.created_at.toISOString(),
+      lastTransition: row.last_transition,
+      approvalDecision: row.approval_decision,
+      blockedStage: row.blocked_stage,
+      blockedCategory: row.blocked_category,
+    }));
   }
 
   async findByAgent(agentId: string, limit = 50): Promise<AgentRunResponse[]> {
