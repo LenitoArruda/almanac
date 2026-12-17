@@ -2,6 +2,7 @@ import {
   Activity,
   BookOpen,
   Bot,
+  Box,
   Clock,
   KeyRound,
   LogOut,
@@ -101,6 +102,7 @@ function MainNav() {
   const items = [
     { to: "/agents", label: "Agents", icon: Bot },
     { to: "/live", label: "Live agents", icon: Activity },
+    { to: "/office", label: "3D office", icon: Box },
     { to: "/rag", label: "RAG", icon: BookOpen },
     { to: "/api-keys", label: "API keys", icon: KeyRound },
   ];

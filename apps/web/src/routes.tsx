@@ -33,6 +33,14 @@ export function createRoutes(options: { initialUser?: AuthUser } = {}) {
           element: <RequireAuth />,
           children: [
             {
+              // Full screen, outside the AppShell. Loaded on demand (CA12): the page, and
+              // through it Three.js, is a separate chunk the rest of the console never fetches.
+              path: "office",
+              lazy: async () => ({
+                Component: (await import("@/pages/office-page")).OfficePage,
+              }),
+            },
+            {
               element: <AppShell />,
               children: [
                 { index: true, element: <Navigate to="/agents" replace /> },

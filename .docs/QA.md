@@ -95,6 +95,34 @@ Para mudanças nos evals (spec 019):
    Resultado: <ok | falha>
 ```
 
+Para mudanças no escritório 3D (spec 027):
+
+```md
+1. Ação: com a API e o web no ar, abrir **3D office** no menu (ou /office)
+   Esperado: cena em tela cheia, sem a barra lateral do console, com o botão "Console" para sair; um robô e uma mesa por agente, com nome e estado; conta sem agentes mostra o escritório vazio com "New agent"
+   Resultado: <ok | falha>
+
+2. Ação: executar um agente (manual, webhook, cron) e criar, renomear, desativar e remover agentes em outra aba
+   Esperado: o robô muda de pose, rosto e ícone em até 1 s; robôs entram em mesa livre e saem; inativo dorme
+   Resultado: <ok | falha>
+
+3. Ação: zoom (roda, +/-), pan (arrastar, setas), clicar num robô, clicar no chão, Esc
+   Esperado: a câmera continua vista de cima e foca no robô; o painel abre, atualiza ao vivo, troca de conteúdo ao clicar noutro robô e fecha com o botão, Esc ou clique fora; remover o agente aberto fecha o painel e avisa
+   Resultado: <ok | falha>
+
+4. Ação: trocar a qualidade (Auto/High/Medium/Low) e o tema, com `?fps=1` na URL para ver quadros por segundo, chamadas de desenho e custo de CPU por quadro
+   Esperado: a troca não recarrega nem perde a seleção; o nível baixo mantém o desempenho; contraste legível nos dois temas
+   Resultado: <ok | falha>
+
+5. Ação: abrir num navegador sem WebGL (por exemplo `--disable-gpu --disable-software-rasterizer`)
+   Esperado: aviso e a lista ao vivo, com "Details" abrindo o mesmo painel (inclusive só pelo teclado)
+   Resultado: <ok | falha>
+
+6. Ação: no build (`bun run build`), conferir que `dist/assets/index-*.js` não contém `WebGLRenderer` (só `office-canvas-*.js`)
+   Esperado: o resto do console não carrega o Three.js
+   Resultado: <ok | falha>
+```
+
 Para mudanças na telemetria ao vivo (spec 026):
 
 ```md

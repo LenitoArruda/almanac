@@ -1,6 +1,6 @@
 # 027 - Escritório 3D dos agentes em tela cheia e painel de detalhes
 
-- **Status:** approved
+- **Status:** done
 - **Data:** 2026-12-17
 - **Atualizado em:** 2026-12-17 (fatia 2 de 4 do épico "escritório 3D"; meta visual elevada: qualidade acima do estilo blocado, desde que os ativos sejam gratuitos)
 - **Aprovação:** **aprovada pelo usuário no chat em 2026-12-17** (corte do épico, specs 026-029 e execução com `orchestrate-me`).
