@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LiveRunState } from "@/lib/api/telemetry";
-import {
-  APPEARANCES,
-  appearanceOf,
-  cssColor,
-  FINISHED_VISIBLE_MS,
-} from "./appearance";
+import { APPEARANCES, appearanceOf, cssColor } from "./appearance";
 
 const NOW = Date.parse("2026-12-17T12:00:00.000Z");
 const run = (state: LiveRunState, ago = 0) => ({
@@ -33,31 +28,37 @@ describe("APPEARANCES", () => {
 
 describe("appearanceOf", () => {
   it("shows the live state of a run in progress", () => {
-    expect(appearanceOf(run("reasoning"), "active", NOW).key).toBe("reasoning");
-    expect(appearanceOf(run("awaiting_approval"), "active", NOW).key).toBe(
+    expect(appearanceOf(run("reasoning"), "active").key).toBe("reasoning");
+    expect(appearanceOf(run("awaiting_approval"), "active").key).toBe(
       "awaiting_approval",
     );
-    expect(appearanceOf(run("iterating"), "active", NOW).active).toBe(true);
+    expect(appearanceOf(run("iterating"), "active").active).toBe(true);
   });
 
   it("is idle without a run and asleep when inactive", () => {
-    expect(appearanceOf(null, "active", NOW).key).toBe("idle");
-    expect(appearanceOf(null, "inactive", NOW).key).toBe("asleep");
+    expect(appearanceOf(null, "active").key).toBe("idle");
+    expect(appearanceOf(null, "inactive").key).toBe("asleep");
   });
 
-  it("shows a finished run for a while, then goes back to idle (or asleep)", () => {
-    expect(appearanceOf(run("failed", 1000), "active", NOW).key).toBe("failed");
-    expect(appearanceOf(run("achieved", 5000), "active", NOW).key).toBe(
+  it("keeps the final state of a run until the next run (spec 028)", () => {
+    expect(appearanceOf(run("failed", 1000), "active").key).toBe("failed");
+    expect(appearanceOf(run("achieved", 5000), "active").key).toBe("achieved");
+    const veryOld = 7 * 24 * 3_600_000;
+    for (const state of [
       "achieved",
-    );
-    const stale = FINISHED_VISIBLE_MS + 1;
-    expect(appearanceOf(run("failed", stale), "active", NOW).key).toBe("idle");
-    expect(appearanceOf(run("failed", stale), "inactive", NOW).key).toBe(
-      "asleep",
-    );
+      "exhausted",
+      "failed",
+      "rejected",
+    ] as const) {
+      expect(appearanceOf(run(state, veryOld), "active").key).toBe(state);
+    }
+  });
+
+  it("puts a deactivated agent whose last run ended to sleep", () => {
+    expect(appearanceOf(run("failed", 1000), "inactive").key).toBe("asleep");
   });
 
   it("keeps a run in progress even on an inactive agent", () => {
-    expect(appearanceOf(run("acting"), "inactive", NOW).key).toBe("acting");
+    expect(appearanceOf(run("acting"), "inactive").key).toBe("acting");
   });
 });

@@ -1,6 +1,6 @@
 # 028 - Robôs que caminham e balão de raciocínio
 
-- **Status:** approved
+- **Status:** done
 - **Data:** 2026-12-17
 - **Atualizado em:** 2026-12-17 (fatia 3 de 4 do épico "escritório 3D")
 - **Aprovação:** **aprovada pelo usuário no chat em 2026-12-17** (corte do épico, specs 026-029 e execução com `orchestrate-me`).
@@ -60,5 +60,5 @@ Ao final desta entrega, cada robô se desloca entre estações do escritório de
 
 ## 8. Decisões abertas
 
-1. **Mapeamento estado → estação:** a proposta acima precisa da confirmação do usuário. _Dono:_ usuário.
-2. **Indicador do estado final:** permanece sobre o robô até o próximo run. _Dono:_ usuário.
+1. **Mapeamento estado → estação:** implementada a proposta (ver plano 028, §4); o inativo dorme na própria mesa, sem cama separada. _Dono:_ usuário (segue aberta para confirmação).
+2. **Indicador do estado final:** implementado como proposto: permanece sobre o robô até o próximo run (agente desativado dorme). _Dono:_ usuário (segue aberta para confirmação).

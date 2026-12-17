@@ -4,12 +4,14 @@
  * and the whole office only reflows when it crosses a step.
  */
 
-export type StationKind = "desk";
+import { buildService, type ServiceStations } from "./stations";
+
+export type StationKind = "desk" | "tools" | "manager";
 
 /**
- * A place a robot can be at. Spec 027 only has desks; spec 028 adds the tools
- * station, the manager desk and the bed by extending `StationKind` and
- * `buildLayout`, without touching the engine's robot or camera code.
+ * A place a robot can be at. `OfficeLayout.stations` holds only the desks (the
+ * engine indexes it by desk slot); the tools station and the manager desk
+ * (spec 028) live in `OfficeLayout.service`, see `stations.ts`.
  */
 export type Station = {
   id: string;
@@ -19,6 +21,9 @@ export type Station = {
   x: number;
   z: number;
 };
+
+/** Where a robot sits relative to its desk centre (the chair is behind the desk). */
+export const SEAT_OFFSET = -1.25;
 
 /** Centre-to-centre distance between desks, in scene units (about metres). */
 export const DESK_PITCH_X = 4.6;
@@ -40,8 +45,11 @@ export type OfficeLayout = {
   capacity: number;
   cols: number;
   rows: number;
+  /** Only the desks: the engine indexes this list by desk slot. */
   stations: Station[];
-  /** Floor area the desks occupy, plus a margin all around. */
+  /** The tools station and the manager desk, in a strip behind the first row (spec 028). */
+  service: ServiceStations;
+  /** Floor area the desks and the service strip occupy, plus a margin all around. */
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
 };
 
@@ -72,12 +80,19 @@ export function buildLayout(agentCount: number): OfficeLayout {
   }
   const halfX = ((cols - 1) / 2) * DESK_PITCH_X + DESK_PITCH_X * 0.9;
   const halfZ = ((rows - 1) / 2) * DESK_PITCH_Z + DESK_PITCH_Z * 0.9;
+  const { service, minZ } = buildService(stations[0]?.z ?? 0, halfX, capacity);
   return {
     capacity,
     cols,
     rows,
     stations,
-    bounds: { minX: -halfX, maxX: halfX, minZ: -halfZ, maxZ: halfZ },
+    service,
+    bounds: {
+      minX: -halfX,
+      maxX: halfX,
+      minZ: Math.min(-halfZ, minZ),
+      maxZ: halfZ,
+    },
   };
 }
 

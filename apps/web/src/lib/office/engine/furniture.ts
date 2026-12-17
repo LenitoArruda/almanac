@@ -15,7 +15,7 @@ import {
 } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import type { OfficeLayout } from "../layout";
+import { SEAT_OFFSET, type OfficeLayout } from "../layout";
 import type { Palette } from "./materials";
 
 /**
@@ -104,7 +104,7 @@ const cyl = (rt: number, rb: number, h: number, seg = 16) =>
   new CylinderGeometry(rt, rb, h, seg);
 
 /** Where a robot sits relative to its desk centre. */
-export const SEAT_OFFSET_Z = -1.25;
+export const SEAT_OFFSET_Z = SEAT_OFFSET;
 
 export type DeskRig = {
   /** Shared by the monitor screen and the lamp on its back; follows the robot's state. */

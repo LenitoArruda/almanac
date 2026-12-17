@@ -123,6 +123,34 @@ Para mudanças no escritório 3D (spec 027):
    Resultado: <ok | falha>
 ```
 
+Para a caminhada e o balão (spec 028):
+
+```md
+1. Ação: executar um agente com tools (manual) com /office aberto
+   Esperado: o robô anda pelos corredores até a estação de ferramentas ao agir/observar (sem atravessar mesas), mostra o balão com ação e motivo (truncados) e, ao terminar o run, volta à mesa; o estado final (ícone e balão discreto) permanece até o próximo run
+   Resultado: <ok | falha>
+
+2. Ação: executar um agente que exige aprovação (spec 015) e aprovar ou rejeitar
+   Esperado: o robô vai à mesa do gerente e, decidido, volta à mesa com o estado resultante
+   Resultado: <ok | falha>
+
+3. Ação: disparar vários agentes ao mesmo tempo e alternar estados em sequência rápida
+   Esperado: posições distintas na estação (quem não tem lugar espera na mesa), nenhum robô teletransporta, e um robô entre dois passos do loop espera ~2,5 s na estação antes de voltar
+   Resultado: <ok | falha>
+
+4. Ação: desativar ou remover um agente enquanto ele caminha
+   Esperado: o desativado volta e dorme na mesa; o removido some com o balão, sem resíduo
+   Resultado: <ok | falha>
+
+5. Ação: ativar `prefers-reduced-motion` no sistema operacional (ou nas ferramentas do navegador) e repetir 1
+   Esperado: robôs não caminham nem animam continuamente (poses congeladas, sem pulso nem flutuação); ícone, rótulo e balão mudam com o estado
+   Resultado: <ok | falha>
+
+6. Ação: com 30 agentes ativos andando e `?fps=1`, medir os quadros por segundo em máquina real com a janela visível
+   Esperado: 60 fps ou mais (CA8); sem GPU real o resultado não vale
+   Resultado: <ok | falha | não verificado>
+```
+
 Para mudanças na telemetria ao vivo (spec 026):
 
 ```md

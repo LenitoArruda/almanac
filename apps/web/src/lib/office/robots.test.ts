@@ -41,21 +41,18 @@ const byId = (robots: RobotModel[]) => new Map(robots.map((r) => [r.id, r]));
 describe("buildRobots", () => {
   it("makes exactly one robot per agent", () => {
     const rows = Array.from({ length: 30 }, (_, i) => row(`a${i}`));
-    const robots = buildRobots(rows, NOW);
+    const robots = buildRobots(rows);
     expect(robots).toHaveLength(30);
     expect(new Set(robots.map((r) => r.id)).size).toBe(30);
   });
 
   it("maps the state of the run, and sleeping for inactive agents, to the look", () => {
-    const robots = buildRobots(
-      [
-        row("a", {}, run({ state: "acting" })),
-        row("b"),
-        row("c", { status: "inactive" }),
-        row("d", {}, run({ state: "failed" })),
-      ],
-      NOW,
-    );
+    const robots = buildRobots([
+      row("a", {}, run({ state: "acting" })),
+      row("b"),
+      row("c", { status: "inactive" }),
+      row("d", {}, run({ state: "failed" })),
+    ]);
     expect(robots.map((r) => r.appearance.key)).toEqual([
       "acting",
       "idle",
@@ -66,32 +63,29 @@ describe("buildRobots", () => {
 });
 
 describe("diffRobots", () => {
-  const before = byId(buildRobots([row("a"), row("b")], NOW));
+  const before = byId(buildRobots([row("a"), row("b")]));
 
   it("reports nothing when nothing changed", () => {
-    const diff = diffRobots(before, buildRobots([row("a"), row("b")], NOW));
+    const diff = diffRobots(before, buildRobots([row("a"), row("b")]));
     expect(diff).toEqual({ added: [], removed: [], changed: [] });
   });
 
   it("adds a created agent and removes a deleted one", () => {
-    const diff = diffRobots(before, buildRobots([row("b"), row("c")], NOW));
+    const diff = diffRobots(before, buildRobots([row("b"), row("c")]));
     expect(diff.added.map((r) => r.id)).toEqual(["c"]);
     expect(diff.removed).toEqual(["a"]);
   });
 
   it("flags a renamed agent and a state or activation change", () => {
-    const next = buildRobots(
-      [
-        row("a", { name: "Renamed" }),
-        row("b", {}, run({ state: "observing" })),
-      ],
-      NOW,
-    );
+    const next = buildRobots([
+      row("a", { name: "Renamed" }),
+      row("b", {}, run({ state: "observing" })),
+    ]);
     const diff = diffRobots(before, next);
     expect(diff.changed.map((r) => r.id)).toEqual(["a", "b"]);
     const deactivated = diffRobots(
       before,
-      buildRobots([row("a", { status: "inactive" }), row("b")], NOW),
+      buildRobots([row("a", { status: "inactive" }), row("b")]),
     );
     expect(deactivated.changed.map((r) => [r.id, r.appearance.key])).toEqual([
       ["a", "asleep"],

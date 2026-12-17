@@ -167,6 +167,19 @@ export function poseJoints(pose: PoseId, t: number): Joints {
   }
 }
 
+/** Joints while walking: leaning into the step, arms swinging against each other, a small bounce. */
+export function walkJoints(t: number): Joints {
+  const swing = Math.sin(t * 9);
+  return joints({
+    lean: 0.12,
+    headPitch: 0.05,
+    lx: REST_ARM + swing * 0.55,
+    rx: REST_ARM - swing * 0.55,
+    hop: Math.abs(swing) * 0.06,
+    breathe: 0.008,
+  });
+}
+
 /** Shared, per-engine resources for all robots. */
 export class RobotKit {
   readonly geo: Record<string, BufferGeometry>;
@@ -297,8 +310,18 @@ export class RobotRig {
   readonly pickMesh: Mesh;
   /** Spot the robot rests at; the engine sets it from the desk (and 028 from the stations). */
   readonly home = new Vector3();
-  /** Where the robot is heading; defaults to `home`. Spec 028 moves this to make it walk. */
+  /** Where the robot is heading; defaults to `home`. Ignored while `steered` (spec 028). */
   readonly target = new Vector3();
+  /** The motion system sets `root.position` itself (spec 028), so the rig does not ease to `target`. */
+  steered = false;
+  /** Direction the body faces while steered (radians, `atan2(dx, dz)`). */
+  heading = 0;
+  /** The robot is walking now: swing the arms and bounce. */
+  moving = false;
+  /** `prefers-reduced-motion`: static poses, no pulse and no entrance animation. */
+  reduced = false;
+  /** 1 at the desk, 0 away from it: scales what hangs at the desk (hit volume, name plate, ring). */
+  deskFactor = 1;
 
   model: RobotModel;
   private readonly lift = new Group();
@@ -312,6 +335,7 @@ export class RobotRig {
   private readonly faceMat: MeshBasicMaterial;
   private readonly auraMat: MeshBasicMaterial;
   private readonly current = joints();
+  private walkBlend = 0;
   private age = 0;
   private leaving = false;
   private seed = Math.random() * 100;
@@ -436,6 +460,11 @@ export class RobotRig {
     this.leaving = true;
   }
 
+  /** The robot was told to leave and is on its exit animation. */
+  get isLeaving(): boolean {
+    return this.leaving;
+  }
+
   update(dt: number, time: number): void {
     // Entrance and exit scale
     if (this.leaving) {
@@ -446,22 +475,42 @@ export class RobotRig {
         return;
       }
     } else if (this.age < 1) {
-      this.age = Math.min(1, this.age + dt * 2.2);
+      this.age = this.reduced ? 1 : Math.min(1, this.age + dt * 2.2);
       const e = 1 - Math.pow(1 - this.age, 3);
       this.root.scale.setScalar(
         Math.max(0.001, e * (1 + Math.sin(e * Math.PI) * 0.15)),
       );
     }
 
-    // Walk towards the target (028 changes `target`)
-    const to = this.target;
-    this.root.position.x = damp(this.root.position.x, to.x, 6, dt);
-    this.root.position.z = damp(this.root.position.z, to.z, 6, dt);
+    // Ease to the target, unless the motion system walks the robot itself (028)
+    if (!this.steered) {
+      const to = this.target;
+      this.root.position.x = damp(this.root.position.x, to.x, 6, dt);
+      this.root.position.z = damp(this.root.position.z, to.z, 6, dt);
+    }
+    const away = Math.hypot(
+      this.root.position.x - this.home.x,
+      this.root.position.z - this.home.z,
+    );
+    this.deskFactor = Math.min(1, Math.max(0, 1 - away / 1.5));
+    this.pickMesh.position.z = 1.2 * this.deskFactor;
+    // Turn the body to its heading by the shortest way
+    const turn = Math.atan2(
+      Math.sin(this.heading - this.lift.rotation.y),
+      Math.cos(this.heading - this.lift.rotation.y),
+    );
+    this.lift.rotation.y += turn * (1 - Math.exp(-10 * dt));
 
     // Pose
     const a = this.model.appearance;
-    const t = time + this.seed;
+    // With reduced motion the clock stands still: every pose is a held frame.
+    const t = this.reduced ? this.seed : time + this.seed;
+    this.walkBlend = damp(this.walkBlend, this.moving ? 1 : 0, 12, dt);
     const want = poseJoints(a.pose, t);
+    if (this.walkBlend > 0.01) {
+      const walk = walkJoints(time + this.seed);
+      for (const k of KEYS) want[k] += (walk[k] - want[k]) * this.walkBlend;
+    }
     for (const k of KEYS)
       this.current[k] = damp(this.current[k], want[k], 9, dt);
     const c = this.current;
@@ -481,7 +530,11 @@ export class RobotRig {
     );
 
     // Glow: running states pulse, the rest is steady
-    const pulse = a.active ? 0.5 + 0.5 * Math.sin(time * 4 + this.seed) : 0.35;
+    const pulse = a.active
+      ? this.reduced
+        ? 0.75
+        : 0.5 + 0.5 * Math.sin(time * 4 + this.seed)
+      : 0.35;
     this.accent.emissiveIntensity =
       a.pose === "sleep" ? 0.25 : 0.9 + pulse * 1.3;
     this.auraMat.opacity = a.pose === "sleep" ? 0.12 : 0.22 + pulse * 0.3;
