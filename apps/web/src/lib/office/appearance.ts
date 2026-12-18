@@ -161,20 +161,18 @@ export const APPEARANCES: Record<AppearanceKey, Appearance> = {
 };
 
 /**
- * The appearance of an agent: an inactive agent with nothing running sleeps; the
- * final state of a run stays on the robot until the next run starts (spec 028,
- * decision 2; spec 027 faded it to idle after two minutes). A deactivated agent
- * whose last run ended goes to sleep, since it will not run again.
+ * The appearance of an agent: only a run in progress is "working"; an agent with
+ * no run, a finished run, or that is inactive sleeps seated in its chair (the user
+ * asked for this after spec 028, which kept the final state until the next run).
+ * The result of a finished run stays in the detail panel and the Run history.
  */
 export function appearanceOf(
   run: Pick<RunLive, "state"> | null,
-  status: LiveAgentStatus,
+  _status: LiveAgentStatus,
 ): Appearance {
-  if (run) {
-    if (!isTerminal(run.state)) return APPEARANCES[run.state];
-    if (status === "active") return APPEARANCES[run.state];
-  }
-  return status === "inactive" ? APPEARANCES.asleep : APPEARANCES.idle;
+  // Only a run in progress is "working"; anything else sleeps in the chair.
+  if (run && !isTerminal(run.state)) return APPEARANCES[run.state];
+  return APPEARANCES.asleep;
 }
 
 export const cssColor = (color: number) =>

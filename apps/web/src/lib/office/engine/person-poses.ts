@@ -86,6 +86,12 @@ export type PoseSpec = {
 
 const s = Math.sin;
 
+/** Finger taps of one hand: ~1 Hz, small, in bursts that come and go. */
+const typingTap = (t: number, phase: number): number => {
+  const burst = Math.max(0, s(t * 0.55 + phase * 1.3));
+  return s(t * 6 + phase) * 0.06 * Math.min(1, burst * 2);
+};
+
 /** Both arms the same way, mirrored: `side` is the outward swing. */
 const arms = (
   raise: number,
@@ -150,7 +156,7 @@ export const POSES: Record<PoseId, PoseSpec> = {
     joints: (t) => ({
       head: [0, 0.1 + s(t * 1.2) * 0.1, 0.08],
       armR: [-0.35, 0, -1.3],
-      foreR: [0, 0, -1.2 + s(t * 7) * 0.4],
+      foreR: [0, 0, -1.2 + s(t * 2.2) * 0.22],
     }),
   },
   // Refused: shakes the head, arms folded back.
@@ -159,7 +165,7 @@ export const POSES: Record<PoseId, PoseSpec> = {
     standing: "idle",
     speed: 1,
     joints: (t) => ({
-      head: [0.08, s(t * 7) * 0.45, 0],
+      head: [0.08, s(t * 3.4) * 0.3, 0],
       chest: [0.05, 0, 0],
       ...arms(-0.3, -0.5, 0),
     }),
@@ -195,10 +201,12 @@ export const POSES: Record<PoseId, PoseSpec> = {
       chest: [0.1, 0, 0],
       armL: [-0.45, 0, 0.1],
       armR: [-0.45, 0, -0.1],
-      foreL: [-0.35 + s(t * 15) * 0.05, 0, 0],
-      foreR: [-0.35 + s(t * 15 + 2) * 0.05, 0, 0],
-      handL: [s(t * 17) * 0.18, 0, 0],
-      handR: [s(t * 17 + 1.7) * 0.18, 0, 0],
+      // Slow drift of the forearms, and short bursts of small finger taps with
+      // pauses in between (an envelope), not a constant fast shake.
+      foreL: [-0.35 + s(t * 1.3) * 0.03 + s(t * 0.5 + 2) * 0.02, 0, 0],
+      foreR: [-0.35 + s(t * 1.1 + 1) * 0.03 + s(t * 0.6) * 0.02, 0, 0],
+      handL: [typingTap(t, 0), 0, 0],
+      handR: [typingTap(t, 1.9), 0, 0],
     }),
   },
   // Observing: leans in to read.
@@ -217,7 +225,7 @@ export const POSES: Record<PoseId, PoseSpec> = {
   sway: {
     seated: "sitTalk",
     standing: "idleTalk",
-    speed: 1.1,
+    speed: 0.9,
     joints: (t) => ({
       head: [0, s(t * 2 + 1) * 0.22, s(t * 2) * 0.1],
       chest: [0, 0, s(t * 2) * 0.04],
@@ -227,12 +235,12 @@ export const POSES: Record<PoseId, PoseSpec> = {
   cheer: {
     seated: "sitTalk",
     standing: "dance",
-    speed: 1.2,
+    speed: 1,
     joints: (t) => ({
-      head: [-0.2, s(t * 5) * 0.1, 0],
+      head: [-0.2, s(t * 1.8) * 0.08, 0],
       chest: [-0.12, 0, 0],
-      armL: [-2.6 + s(t * 6) * 0.2, 0, 0.55],
-      armR: [-2.6 - s(t * 6) * 0.2, 0, -0.55],
+      armL: [-2.6 + s(t * 2.2) * 0.1, 0, 0.55],
+      armR: [-2.6 - s(t * 2.2 + 0.6) * 0.1, 0, -0.55],
       foreL: [-0.25, 0, 0],
       foreR: [-0.25, 0, 0],
     }),
@@ -256,8 +264,8 @@ export const POSES: Record<PoseId, PoseSpec> = {
     standing: "idle",
     speed: 1,
     joints: (t) => ({
-      head: [0.3 + s(t * 42) * 0.03, s(t * 37) * 0.04, 0],
-      chest: [0.1, 0, s(t * 45) * 0.02],
+      head: [0.3 + s(t * 2.4) * 0.025, s(t * 1.7) * 0.03, 0],
+      chest: [0.1 + s(t * 2.1) * 0.012, 0, 0],
       armL: [-1.3, 0, 0.1],
       armR: [-1.3, 0, -0.1],
       foreL: [-2.5, 0, 0],

@@ -39,7 +39,6 @@ import {
 } from "../quality";
 import { diffRobots, type RobotModel } from "../robots";
 import { CameraRig } from "./camera-rig";
-import { glyphPlateUrl } from "./glyphs";
 import { AmbientSystem } from "./ambient";
 import { buildFurniture, SEAT_OFFSET_Z, type Furniture } from "./furniture";
 import { kitBaseUrl, loadKit, type GltfLoadFn, type KitLibrary } from "./kit";
@@ -84,7 +83,6 @@ type Label = {
   name: HTMLElement;
   state: HTMLElement;
   dot: HTMLElement;
-  glyph: HTMLImageElement;
 };
 
 const LOW_FPS = 42;
@@ -155,7 +153,6 @@ export class OfficeEngine {
   private disposed = false;
   private framed = false;
   private readonly tmp = new Vector3();
-  private readonly head = new Vector3();
 
   constructor(private readonly opts: EngineOptions) {
     this.theme = opts.theme;
@@ -735,14 +732,8 @@ export class OfficeEngine {
     state.className = "truncate text-[0.65rem] text-muted";
     text.append(name, state);
     el.append(dot, text);
-    const glyph = document.createElement("img");
-    glyph.alt = "";
-    glyph.draggable = false;
-    glyph.className =
-      "pointer-events-none absolute left-0 top-0 size-9 drop-shadow-md";
-    glyph.style.willChange = "transform";
-    this.opts.labels.append(el, glyph);
-    this.labels.set(model.id, { el, name, state, dot, glyph });
+    this.opts.labels.append(el);
+    this.labels.set(model.id, { el, name, state, dot });
     this.syncLabel(model);
   }
 
@@ -753,17 +744,13 @@ export class OfficeEngine {
     label.state.textContent = model.appearance.label;
     label.dot.style.background = `#${model.appearance.color.toString(16).padStart(6, "0")}`;
     label.el.title = `${model.name}: ${model.appearance.label}`;
-    label.glyph.src = glyphPlateUrl(model.appearance);
-    // The sleeping glyph gives way to the animated "Zzz" (spec 035).
-    const asleep = model.appearance.key === "asleep";
-    label.glyph.hidden = asleep;
-    this.zzz.set(model.id, asleep);
+    // No icon over the head (it covered the face); the animated "Zzz" shows sleep (spec 035).
+    this.zzz.set(model.id, model.appearance.key === "asleep");
   }
 
   private removeLabel(id: string): void {
     const label = this.labels.get(id);
     label?.el.remove();
-    label?.glyph.remove();
     this.zzz.remove(id);
     this.labels.delete(id);
   }
@@ -799,7 +786,7 @@ export class OfficeEngine {
     for (const [id, label] of this.labels) {
       const rig = this.rigs.get(id);
       if (!rig) continue;
-      // The name plate hangs at the front of the desk; the glyph floats over the head.
+      // The name plate hangs at the front of the desk.
       label.state.hidden = plateScale < 0.8;
       place(
         label.el,
@@ -807,17 +794,6 @@ export class OfficeEngine {
         0.3,
         rig.root.position.z + 1 + 1.25 * rig.deskFactor,
         plateScale,
-      );
-      rig.headWorld(this.head);
-      place(
-        label.glyph,
-        this.head.x,
-        this.head.y +
-          (this.reduced
-            ? 0
-            : Math.sin(this.time * 2 + rig.root.position.x) * 0.05),
-        this.head.z,
-        glyphScale,
       );
     }
     this.motion.placeBubbles(camera, this.width, this.height, plateScale);

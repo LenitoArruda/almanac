@@ -35,22 +35,20 @@ describe("appearanceOf", () => {
     expect(appearanceOf(run("iterating"), "active").active).toBe(true);
   });
 
-  it("is idle without a run and asleep when inactive", () => {
-    expect(appearanceOf(null, "active").key).toBe("idle");
+  it("sleeps whenever nothing is running, active or not", () => {
+    expect(appearanceOf(null, "active").key).toBe("asleep");
     expect(appearanceOf(null, "inactive").key).toBe("asleep");
   });
 
-  it("keeps the final state of a run until the next run (spec 028)", () => {
-    expect(appearanceOf(run("failed", 1000), "active").key).toBe("failed");
-    expect(appearanceOf(run("achieved", 5000), "active").key).toBe("achieved");
-    const veryOld = 7 * 24 * 3_600_000;
+  it("sleeps after a run ends instead of keeping its final state", () => {
     for (const state of [
       "achieved",
       "exhausted",
       "failed",
       "rejected",
+      "blocked",
     ] as const) {
-      expect(appearanceOf(run(state, veryOld), "active").key).toBe(state);
+      expect(appearanceOf(run(state, 1000), "active").key).toBe("asleep");
     }
   });
 
