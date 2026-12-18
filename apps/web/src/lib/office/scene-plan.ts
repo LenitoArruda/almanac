@@ -1,5 +1,6 @@
+import type { FloorDecal } from "./activities";
 import { SEAT_OFFSET, type OfficeLayout } from "./layout";
-import { serviceObstacles, type Footprint } from "./stations";
+import { LOUNGE_DEPTH, serviceObstacles, type Footprint } from "./stations";
 
 /**
  * Where everything in the office stands (spec 031), pure: no Three.js. The
@@ -11,7 +12,7 @@ import { serviceObstacles, type Footprint } from "./stations";
  * `ry = Math.PI` turns a piece to face -z (the back wall).
  */
 
-/** The Kenney Furniture Kit files the office uses (about 0.5 MB of the 2.3 MB kit). */
+/** The Kenney Furniture Kit files the office uses (about 0.5 MB of the 2.3 MB kit). The ping-pong, foosball and pool tables are built in code (see `Gadget`). */
 export const KIT_MODELS = [
   "desk",
   "chairDesk",
@@ -49,7 +50,8 @@ export const KIT_MODELS = [
   "kitchenCoffeeMachine",
   "kitchenMicrowave",
   "toaster",
-  "stoolBar",
+  "kitchenStoveElectric",
+  "table",
   "chair",
 ] as const;
 
@@ -94,7 +96,8 @@ export const MODEL_SIZE: Record<ModelName, readonly [number, number, number]> =
     kitchenCoffeeMachine: [0.38, 0.35, 0.48],
     kitchenMicrowave: [0.58, 0.36, 0.46],
     toaster: [0.38, 0.26, 0.2],
-    stoolBar: [0.53, 0.87, 0.46],
+    kitchenStoveElectric: [0.86, 0.9, 0.9],
+    table: [1.68, 0.65, 0.89],
     chair: [0.4, 0.94, 0.4],
   };
 
@@ -112,7 +115,11 @@ export type PropTag =
   | "lounge"
   | "pantry"
   | "decor"
-  | "small";
+  | "small"
+  /** A seat that a person sits on (spec 036): a sofa or a dining chair; routes end inside it. */
+  | "seat"
+  /** A game table (spec 036). */
+  | "game";
 
 /** Quality level of the pieces: 1 always, 2 from medium, 3 only on high. */
 export type PropLevel = 1 | 2 | 3;
@@ -136,7 +143,12 @@ export type Prop = {
 };
 
 export type FloorKind =
-  "deskRug" | "toolsFloor" | "managerFloor" | "loungeFloor" | "pantryFloor";
+  | "deskRug"
+  | "toolsFloor"
+  | "managerFloor"
+  | "loungeFloor"
+  | "gameFloor"
+  | "kitchenFloor";
 
 export type FloorPatch = {
   kind: FloorKind;
@@ -147,17 +159,69 @@ export type FloorPatch = {
 };
 
 export type Zone = {
-  id: "work" | "tools" | "manager" | "rest" | "pantry";
+  id: "work" | "tools" | "manager" | "rest" | "games" | "kitchen";
   x: number;
   z: number;
   width: number;
   depth: number;
 };
 
+/**
+ * A piece built in code (spec 036) because the Kenney kit has no such model: the
+ * game tables, the lit screen of the television, a console and the small things
+ * on the tables. Sizes are [width, height, depth] in metres, facing +z like the
+ * kit models; the footprint of a solid one follows its turn.
+ */
+export type GadgetKind =
+  | "pingPong"
+  | "foosball"
+  | "pool"
+  | "tvScreen"
+  | "console"
+  | "ball"
+  | "paddle"
+  | "poolBalls"
+  | "plate"
+  | "cup"
+  | "bowl";
+
+export const GADGET_SIZE: Record<
+  GadgetKind,
+  readonly [number, number, number]
+> = {
+  pingPong: [1.52, 0.76, 2.74],
+  foosball: [1.4, 0.86, 0.75],
+  pool: [2.4, 0.82, 1.3],
+  tvScreen: [1.2, 0.66, 0.01],
+  console: [0.3, 0.06, 0.22],
+  ball: [0.04, 0.04, 0.04],
+  paddle: [0.15, 0.02, 0.17],
+  poolBalls: [0.3, 0.06, 0.3],
+  plate: [0.2, 0.02, 0.2],
+  cup: [0.07, 0.09, 0.07],
+  bowl: [0.26, 0.12, 0.26],
+};
+
+export type Gadget = {
+  kind: GadgetKind;
+  x: number;
+  y?: number;
+  z: number;
+  ry?: number;
+  level: PropLevel;
+  tag: PropTag;
+  /** Stands on the floor and takes room: it counts as an obstacle. */
+  solid?: boolean;
+};
+
 export type WindowPlan = { x: number; width: number };
 
 export type ScenePlan = {
   props: Prop[];
+  /** Pieces built in code: the game tables, the lit TV screen and the small things (spec 036). */
+  gadgets: Gadget[];
+  /** Signs painted on the floor at the entrance of the rooms (spec 036). */
+  decals: FloorDecal[];
   floors: FloorPatch[];
   zones: Zone[];
   windows: WindowPlan[];
@@ -319,40 +383,83 @@ function fillRow<T extends { w: number }>(
   return out;
 }
 
-/** The sofas, the coffee point and the pantry in the band in front of the rest spots. */
+/**
+ * The band in front of the rest spots (spec 036): the game room and the kitchen
+ * (see `activities.ts`) and, in a wide office, the lounge of spec 031 in the gap
+ * between them: sofas facing the office, a coffee table each, a plant and shelves.
+ */
 function restProps(layout: OfficeLayout): {
   props: Prop[];
+  gadgets: Gadget[];
+  decals: FloorDecal[];
   floors: FloorPatch[];
   zones: Zone[];
 } {
   const { rest } = layout.service;
+  const { activities } = layout;
   const { minX, maxX } = layout.bounds;
   const z0 = rest.furnitureZ;
-  const z1 = z0 + rest.furnitureDepth;
-  const props: Prop[] = [];
+  const zEnd = z0 + rest.furnitureDepth;
+  const props: Prop[] = [...activities.props];
   const add = (p: Omit<Prop, "level"> & { level?: PropLevel }) =>
     props.push({ level: 1, ...p });
-  const width = maxX - minX;
-  const edge = 1.5;
-  const loungeEnd = minX + edge + width * 0.38;
-  const pantryStart = maxX - edge - width * 0.33;
+  const floors: FloorPatch[] = [];
+  const zones: Zone[] = [];
 
-  // Lounge (left): sofas against the front edge, facing the office, with a coffee table each.
-  const loungeCycle = [
-    { w: 1.96, kind: "sofa" as const },
-    { w: 0.9, kind: "chair" as const },
-  ];
-  const sofaZ = z1 - 0.5;
-  fillRow(minX + edge, loungeEnd, loungeCycle, 0.55).forEach(
-    ({ item, x }, i) => {
+  // The carpet under the rest spots and the gap between the rooms.
+  const plazaTop = (rest.slots[0]?.z ?? z0) - 0.6;
+  floors.push({
+    kind: "loungeFloor",
+    x: (minX + maxX) / 2,
+    z: (plazaTop + z0) / 2,
+    width: maxX - minX - 0.4,
+    depth: z0 - plazaTop,
+  });
+  zones.push({
+    id: "rest",
+    x: (minX + maxX) / 2,
+    z: (plazaTop + z0) / 2,
+    width: maxX - minX,
+    depth: z0 - plazaTop,
+  });
+  floors.push(...activities.floors);
+  for (const room of activities.rooms) {
+    zones.push({
+      id: room.id,
+      x: room.x,
+      z: room.z,
+      width: room.width,
+      depth: room.depth,
+    });
+  }
+
+  const gap = activities.gap;
+  if (gap) {
+    const z1 = z0 + LOUNGE_DEPTH;
+    const loungeCycle = [
+      { w: 1.96, kind: "sofa" as const },
+      { w: 0.9, kind: "chair" as const },
+    ];
+    const sofaZ = z1 - 0.5;
+    const from = gap.from + 0.1;
+    const used = fillRow(from, gap.to, loungeCycle, 0.55);
+    // Centre the row in the gap.
+    const first = used[0];
+    const last = used[used.length - 1];
+    const shift =
+      first && last
+        ? (gap.from + gap.to) / 2 -
+          (first.x - first.item.w / 2 + last.x + last.item.w / 2) / 2
+        : 0;
+    used.forEach(({ item, x: x0 }, i) => {
+      const x = x0 + shift;
       if (item.kind === "sofa") {
-        const tone: Tone = i % 4 === 0 ? "teal" : "coral";
         add({
           model: "loungeSofa",
           x,
           z: sofaZ,
           ry: PI,
-          tone,
+          tone: i % 4 === 0 ? "teal" : "coral",
           tag: "lounge",
           solid: true,
         });
@@ -395,160 +502,34 @@ function restProps(layout: OfficeLayout): {
           solid: true,
         });
       }
-    },
-  );
-  add({
-    model: "pottedPlant",
-    x: loungeEnd + 0.1,
-    z: z1 - 0.4,
-    sx: 1.1,
-    sy: 1.1,
-    sz: 1.1,
-    tag: "decor",
-    sway: true,
-    solid: true,
-  });
-
-  // Middle: the television on its cabinet, between two bookcases, when there is room.
-  const midFrom = loungeEnd + 0.9;
-  const midTo = pantryStart - 0.9;
-  if (midTo - midFrom >= 1.7) {
-    const mid = (midFrom + midTo) / 2;
-    add({
-      model: "cabinetTelevision",
-      x: mid,
-      z: z1 - 0.4,
-      ry: PI,
-      tag: "lounge",
-      solid: true,
     });
-    add({
-      model: "televisionModern",
-      x: mid,
-      y: MODEL_SIZE.cabinetTelevision[1],
-      z: z1 - 0.4,
-      ry: PI,
-      level: 2,
-      tag: "small",
-    });
-    if (midTo - midFrom >= 3.4) {
-      for (const side of [-1, 1]) {
-        add({
-          model: "bookcaseOpen",
-          x: mid + side * 1.45,
-          z: z1 - 0.32,
-          ry: PI,
-          level: 2,
-          tag: "decor",
-          solid: true,
-        });
-      }
-    }
-  }
-
-  // Pantry (right): counter run against the front edge, fridge at the end, stools in front.
-  const pantryCycle = [
-    { w: 1.04, kind: "fridge" as const },
-    { w: 0.86, kind: "cabinet" as const },
-    { w: 0.86, kind: "sink" as const },
-    { w: 0.86, kind: "cabinet" as const },
-    { w: 0.86, kind: "cabinet" as const },
-  ];
-  const counterZ = z1 - 0.5;
-  let machines = 0;
-  fillRow(pantryStart, maxX - edge, pantryCycle, 0).forEach(({ item, x }) => {
-    if (item.kind === "fridge") {
+    // The back of the gap: a row of shelves against the front edge.
+    fillRow(from, gap.to, [{ w: 0.8 }], 0.5).forEach(({ x }) => {
       add({
-        model: "kitchenFridgeLarge",
-        x,
-        z: counterZ,
+        model: "bookcaseOpen",
+        x: x + shift,
+        z: zEnd - 0.35,
         ry: PI,
-        tag: "pantry",
+        level: 2,
+        tag: "decor",
         solid: true,
       });
-      return;
-    }
-    add({
-      model: item.kind === "sink" ? "kitchenSink" : "kitchenCabinet",
-      x,
-      z: counterZ,
-      ry: PI,
-      tag: "pantry",
-      solid: true,
     });
-    if (item.kind === "cabinet") {
-      const top = MODEL_SIZE.kitchenCabinet[1];
-      const gadget = (
-        ["kitchenCoffeeMachine", "kitchenMicrowave", "toaster"] as const
-      )[machines % 3];
-      machines += 1;
-      if (gadget)
-        add({
-          model: gadget,
-          x,
-          y: top,
-          z: counterZ,
-          ry: PI,
-          level: gadget === "kitchenCoffeeMachine" ? 1 : 3,
-          tag: "small",
-        });
-    }
-  });
-  for (const side of [-1, 1]) {
-    add({
-      model: "stoolBar",
-      x: (pantryStart + maxX - edge) / 2 + side * 0.7,
-      z: counterZ - 1.0,
-      level: 2,
-      tag: "pantry",
-      solid: true,
+    floors.push({
+      kind: "loungeFloor",
+      x: (gap.from + gap.to) / 2,
+      z: (z0 + zEnd + 0.2) / 2,
+      width: gap.to - gap.from + 0.5,
+      depth: zEnd + 0.2 - z0,
     });
   }
-  add({
-    model: "trashcan",
-    x: pantryStart - 0.35,
-    z: z1 - 0.3,
-    level: 2,
-    tag: "pantry",
-    solid: true,
-  });
-
-  const floors: FloorPatch[] = [
-    {
-      kind: "loungeFloor",
-      x: (minX + 0.2 + pantryStart) / 2,
-      z:
-        (rest.slots[0]?.z ?? z0) -
-        0.6 +
-        (z1 + 0.2 - ((rest.slots[0]?.z ?? z0) - 0.6)) / 2,
-      width: pantryStart - minX - 0.2,
-      depth: z1 + 0.2 - ((rest.slots[0]?.z ?? z0) - 0.6),
-    },
-    {
-      kind: "pantryFloor",
-      x: (pantryStart + maxX - 0.2) / 2,
-      z: (z0 - 0.3 + z1 + 0.2) / 2,
-      width: maxX - 0.2 - pantryStart,
-      depth: z1 + 0.5 - z0,
-    },
-  ];
-  const zones: Zone[] = [
-    {
-      id: "rest",
-      x: (minX + pantryStart) / 2,
-      z: (rest.z + z1) / 2,
-      width: pantryStart - minX,
-      depth: z1 - rest.z + rest.depth / 2,
-    },
-    {
-      id: "pantry",
-      x: (pantryStart + maxX) / 2,
-      z: (z0 + z1) / 2,
-      width: maxX - pantryStart,
-      depth: z1 - z0,
-    },
-  ];
-  return { props, floors, zones };
+  return {
+    props,
+    gadgets: [...activities.gadgets],
+    decals: [...activities.decals],
+    floors,
+    zones,
+  };
 }
 
 /** The tools station and the manager desk (the furniture stays inside `serviceObstacles`). */
@@ -818,6 +799,8 @@ export function buildScenePlan(layout: OfficeLayout): ScenePlan {
   }
   return {
     props,
+    gadgets: rest.gadgets,
+    decals: rest.decals,
     floors,
     zones,
     windows: windowsFor(layout),
@@ -840,6 +823,19 @@ export function footprintOf(prop: Prop): Footprint {
   };
 }
 
+/** The floor footprint of a piece built in code. */
+export function gadgetFootprint(gadget: Gadget): Footprint {
+  const [w, , d] = GADGET_SIZE[gadget.kind];
+  const c = Math.abs(Math.cos(gadget.ry ?? 0));
+  const s = Math.abs(Math.sin(gadget.ry ?? 0));
+  return {
+    x: gadget.x,
+    z: gadget.z,
+    width: w * c + d * s,
+    depth: w * s + d * c,
+  };
+}
+
 export type Obstacle = Footprint & { tag: PropTag | "service" | "cooler" };
 
 /**
@@ -853,6 +849,10 @@ export function officeObstacles(layout: OfficeLayout): Obstacle[] {
   for (const prop of plan.props) {
     if (!prop.solid) continue;
     out.push({ ...footprintOf(prop), tag: prop.tag });
+  }
+  for (const gadget of plan.gadgets) {
+    if (!gadget.solid) continue;
+    out.push({ ...gadgetFootprint(gadget), tag: gadget.tag });
   }
   for (const f of serviceObstacles(layout.service)) {
     out.push({ ...f, tag: "service" });

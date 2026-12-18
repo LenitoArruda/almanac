@@ -48,8 +48,8 @@ export class CameraRig {
     this.maxDistance = this.fitDistance() * 1.25;
     if (snap || !this.touched) {
       // Until the person moves the camera, keep the whole office in view as it grows.
-      this.goal.x = 0;
-      this.goal.z = 0;
+      this.goal.x = this.centre().x;
+      this.goal.z = this.centre().z;
       this.goal.distance = this.fitDistance();
       if (snap) {
         this.view.x = this.goal.x;
@@ -60,6 +60,12 @@ export class CameraRig {
       this.goal.distance = Math.min(this.goal.distance, this.maxDistance);
       this.clamp();
     }
+  }
+
+  /** The middle of the floor: the office is deeper at the front since spec 036, so it is not the origin. */
+  private centre(): { x: number; z: number } {
+    const { minX, maxX, minZ, maxZ } = this.bounds;
+    return { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2 };
   }
 
   fitDistance(): number {
@@ -97,8 +103,8 @@ export class CameraRig {
   /** Back to the view of the whole office. */
   reset(): void {
     this.touched = false;
-    this.goal.x = 0;
-    this.goal.z = 0;
+    this.goal.x = this.centre().x;
+    this.goal.z = this.centre().z;
     this.goal.distance = this.fitDistance();
   }
 

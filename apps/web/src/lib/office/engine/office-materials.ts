@@ -13,6 +13,7 @@ import type { SceneTheme } from "./materials";
 import {
   artTexture,
   carpetTexture,
+  gameScreenTexture,
   kanbanTexture,
   plateTexture,
   screenTexture,
@@ -75,6 +76,9 @@ export class OfficeMaterials {
   private skyMap: CanvasTexture | null = null;
   private readonly signs = new Map<string, MeshBasicMaterial>();
   private readonly pictures = new Map<string, MeshStandardMaterial>();
+  private readonly paints = new Map<number, MeshStandardMaterial>();
+  private tvMaterial: MeshStandardMaterial | null = null;
+  private tvMap: CanvasTexture | null = null;
 
   readonly sky = new MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
   /** A slanted pane of light from each window. */
@@ -173,9 +177,44 @@ export class OfficeMaterials {
         return make(carpetTexture(0x6e4a3a, { border: 0x93654f }), 0x6e4a3a);
       case "loungeFloor":
         return make(carpetTexture(0x4d6a72, { tile: true }), 0x4d6a72);
+      case "gameFloor":
+        return make(carpetTexture(0x3a4670, { tile: true }), 0x3a4670);
+      case "kitchenFloor":
+        return make(tileTexture(0xcdbb98, 0xefe5cf), 0xe2d6bb, 0.4);
       default:
         return make(tileTexture(0xb9c0c7, 0xeceff1), 0xd8dde0, 0.4);
     }
+  }
+
+  /** A flat lit material of one colour, shared by every piece built in code (the game tables, the small things). */
+  paint(color: number, roughness = 0.6): MeshStandardMaterial {
+    const key = color * 8 + Math.round(roughness * 7);
+    const known = this.paints.get(key);
+    if (known) return known;
+    const material = new MeshStandardMaterial({ color, roughness });
+    this.paints.set(key, material);
+    return material;
+  }
+
+  /**
+   * The lit screen of the television of the game room (spec 036). Its picture is
+   * returned too, so the ambient system can scroll it (and hold it still with
+   * reduced motion).
+   */
+  tv(): { material: MeshStandardMaterial; map: CanvasTexture | null } {
+    if (!this.tvMaterial) {
+      this.tvMap = gameScreenTexture();
+      if (this.tvMap) this.owned.push(this.tvMap);
+      this.tvMaterial = new MeshStandardMaterial({
+        color: 0x05060a,
+        emissive: 0xffffff,
+        emissiveMap: this.tvMap,
+        emissiveIntensity: this.tvMap ? 1.3 : 0,
+        roughness: 0.3,
+      });
+      if (!this.tvMap) this.tvMaterial.color.set(0x1b2548);
+    }
+    return { material: this.tvMaterial, map: this.tvMap };
   }
 
   /** Shared content textures for the screens: four variants, tinted by each screen's colour. */
@@ -254,6 +293,8 @@ export class OfficeMaterials {
       ...this.floors.values(),
       ...this.signs.values(),
       ...this.pictures.values(),
+      ...this.paints.values(),
+      ...(this.tvMaterial ? [this.tvMaterial] : []),
     ];
   }
 
@@ -265,6 +306,9 @@ export class OfficeMaterials {
     this.floors.clear();
     this.signs.clear();
     this.pictures.clear();
+    this.paints.clear();
+    this.tvMaterial = null;
+    this.tvMap = null;
     this.screenMaps.length = 0;
     this.owned.length = 0;
   }

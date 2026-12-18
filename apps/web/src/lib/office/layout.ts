@@ -4,6 +4,7 @@
  * and the whole office only reflows when it crosses a step.
  */
 
+import { buildActivities, type Activities } from "./activities";
 import { buildRest, buildService, type ServiceStations } from "./stations";
 
 export type StationKind = "desk" | "tools" | "manager";
@@ -49,6 +50,8 @@ export type OfficeLayout = {
   stations: Station[];
   /** The tools station and the manager desk (strip behind the first row, spec 028) and the rest area (in front of the last row, spec 031). */
   service: ServiceStations;
+  /** The game room and the kitchen, with their activity points (spec 036); the stations above are untouched. */
+  activities: Activities;
   /** Floor area the desks and the service strip occupy, plus a margin all around. */
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
 };
@@ -93,6 +96,7 @@ export function buildLayout(agentCount: number): OfficeLayout {
     rows,
     stations,
     service: { ...service, rest },
+    activities: buildActivities(rest, halfX),
     bounds: {
       minX: -halfX,
       maxX: halfX,

@@ -269,6 +269,49 @@ export function signTexture(text: string, color: number): CanvasTexture | null {
   });
 }
 
+/**
+ * What the television of the game room shows (spec 036): a retro game, drawn as
+ * blocks on a night sky. It tiles vertically, so the ambient system can scroll it
+ * slowly; with reduced motion it stays as drawn.
+ */
+export function gameScreenTexture(): CanvasTexture | null {
+  return make(
+    256,
+    256,
+    (ctx, w, h) => {
+      const rand = rng(2077);
+      const sky = ctx.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, "#1a1f5c");
+      sky.addColorStop(1, "#2b3a8f");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = "#ffffff";
+      for (let i = 0; i < 46; i += 1) {
+        ctx.globalAlpha = 0.4 + rand() * 0.6;
+        ctx.fillRect(Math.floor(rand() * w), Math.floor(rand() * h), 2, 2);
+      }
+      ctx.globalAlpha = 1;
+      const colors = ["#ff5d73", "#ffd166", "#06d6a0", "#4cc9f0", "#b388ff"];
+      // Rows of blocks, like a brick game, wrapping at the bottom edge.
+      for (let row = 0; row < 8; row += 1) {
+        const y = row * 32 + 6;
+        const color = colors[row % colors.length] ?? "#ffd166";
+        for (let col = 0; col < 8; col += 1) {
+          if (rand() < 0.35) continue;
+          ctx.fillStyle = color;
+          ctx.fillRect(col * 32 + 3, y, 26, 11);
+          ctx.fillStyle = "rgba(255,255,255,0.35)";
+          ctx.fillRect(col * 32 + 3, y, 26, 3);
+        }
+      }
+      ctx.fillStyle = "#f4f1ea";
+      ctx.fillRect(96, 224, 64, 8);
+      ctx.fillRect(124, 208, 8, 8);
+    },
+    { repeat: true, anisotropy: 2 },
+  );
+}
+
 /** An abstract picture for the walls, in the palette of the office. */
 export function artTexture(seed: number): CanvasTexture | null {
   return make(256, 192, (ctx, w, h) => {

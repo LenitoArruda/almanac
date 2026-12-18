@@ -26,8 +26,8 @@ export type ServiceStation = Station & {
 
 /**
  * The rest area (spec 031, used by 035): a band in front of the last desk row
- * with standing or lying spots right below the lane, and the sofas, the coffee
- * point and the pantry beyond them. It is not a `StationKind`: no state is sent
+ * with standing or lying spots right below the lane, and the band of the game
+ * room and the kitchen (spec 036) beyond them. It is not a `StationKind`: no state is sent
  * there yet (`stationFor` is unchanged), so the contract of 028 stays as it was.
  */
 export type RestStation = Omit<ServiceStation, "kind"> & {
@@ -64,8 +64,14 @@ const REST_EDGE = 1.6;
 const REST_FIRST_ROW = 1.1;
 const REST_MAX_ROWS = 3;
 const REST_FURNITURE_GAP = 0.85;
-/** Depth of the sofa, coffee-table and pantry band in front of the rest spots. */
-export const REST_FURNITURE_DEPTH = 2.6;
+/**
+ * Depth of the band in front of the rest spots. Since spec 036 it holds the game
+ * room and the kitchen (see `activities.ts`); before it held a row of sofas and
+ * the pantry, 2.6 deep, which is still the depth of the lounge in a wide office.
+ */
+export const REST_FURNITURE_DEPTH = 7.8;
+/** Depth of the lounge that keeps the gap between the two rooms (spec 031's band). */
+export const LOUNGE_DEPTH = 2.6;
 const REST_BACK_MARGIN = 0.6;
 
 /**

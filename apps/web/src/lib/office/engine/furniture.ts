@@ -26,6 +26,7 @@ import {
   WINDOW_H,
   WINDOW_Y,
   type FloorPatch,
+  type Gadget,
   type Prop,
   type PropLevel,
 } from "../scene-plan";
@@ -35,8 +36,8 @@ import type { Palette, SceneTheme } from "./materials";
 import type { OfficeMaterials } from "./office-materials";
 
 /**
- * The static office (spec 031): floor, walls, windows, desks, chairs, the
- * lounge, the pantry and the decoration. Every piece comes from the scene plan
+ * The static office (spec 031): floor, walls, windows, desks, chairs, the game
+ * room, the kitchen (spec 036) and the decoration. Every piece comes from the scene plan
  * (`scene-plan.ts`) and is drawn from a Kenney model when the kit loaded, or
  * from an equivalent procedural piece when it did not (CA6). Everything that
  * never changes while the page is open is merged into one mesh per material, so
@@ -498,6 +499,20 @@ export function buildFurniture(
       case "kitchenFridgeLarge":
         bin.add(rbox(w, h, d, 0.05), p.ceramic, at(0, h / 2, 0));
         return;
+      case "chair": {
+        bin.add(rbox(w, 0.06, d, 0.02), p.wood, at(0, 0.45, 0));
+        bin.add(rbox(w, 0.42, 0.05, 0.02), p.wood, at(0, 0.7, -d / 2 + 0.03));
+        for (const sx2 of [-1, 1]) {
+          for (const sz2 of [-1, 1]) {
+            bin.add(
+              box(0.04, 0.42, 0.04),
+              p.woodDark,
+              at(sx2 * (w / 2 - 0.04), 0.21, sz2 * (d / 2 - 0.04)),
+            );
+          }
+        }
+        return;
+      }
       default: {
         // Everything else is a plain box of the right size: counters, tables, boxes, small things.
         const material =
@@ -518,6 +533,237 @@ export function buildFurniture(
     const model = kit?.get(prop.model);
     if (model) placeKit(prop, model);
     else placeFallback(prop);
+  }
+
+  // ---- pieces built in code: the game tables, the TV picture, small things ---
+
+  const sphere = (r: number) => own(new SphereGeometry(r, 10, 7));
+  /** A cylinder lying along z (the rods of the foosball table). */
+  const cylZ = (r: number, len: number) => {
+    const g = own(new CylinderGeometry(r, r, len, 8));
+    g.rotateX(Math.PI / 2);
+    return g;
+  };
+  const placeGadget = (g: Gadget) => {
+    const ry = g.ry ?? 0;
+    const sin = Math.sin(ry);
+    const cos = Math.cos(ry);
+    const y0 = g.y ?? 0;
+    const at = (dx: number, y: number, dz: number): Placement => ({
+      x: g.x + dx * cos + dz * sin,
+      y: y0 + y,
+      z: g.z - dx * sin + dz * cos,
+      ry,
+    });
+    const paint = m.paint.bind(m);
+    switch (g.kind) {
+      case "pingPong": {
+        bin.add(box(1.5, 0.06, 2.72), paint(0x16202e), at(0, 0.69, 0));
+        bin.add(rbox(1.52, 0.04, 2.74, 0.01), paint(0x1e5aa8), at(0, 0.74, 0));
+        const line = paint(0xf2f5f8);
+        bin.add(box(0.015, 0.004, 2.7), line, at(0, 0.762, 0), { cast: false });
+        for (const side of [-1, 1]) {
+          bin.add(box(0.02, 0.004, 2.74), line, at(side * 0.75, 0.762, 0), {
+            cast: false,
+          });
+          bin.add(box(1.52, 0.004, 0.02), line, at(0, 0.762, side * 1.36), {
+            cast: false,
+          });
+          bin.add(cyl(0.014, 0.014, 0.2, 6), p.metal, at(side * 0.84, 0.86, 0));
+        }
+        bin.add(box(1.52, 0.14, 0.012), paint(0xdfe3e8), at(0, 0.84, 0), {
+          cast: false,
+        });
+        for (const sx2 of [-1, 1]) {
+          for (const sz2 of [-1, 1]) {
+            bin.add(
+              box(0.05, 0.68, 0.05),
+              paint(0x2a2f3a),
+              at(sx2 * 0.62, 0.34, sz2 * 1.12),
+            );
+          }
+        }
+        return;
+      }
+      case "foosball": {
+        const wood = paint(0x6b4a2f);
+        bin.add(rbox(1.4, 0.16, 0.75, 0.02), wood, at(0, 0.76, 0));
+        bin.add(box(1.28, 0.012, 0.63), paint(0x2f8a4a), at(0, 0.842, 0), {
+          cast: false,
+        });
+        for (const side of [-1, 1]) {
+          bin.add(box(1.4, 0.07, 0.04), wood, at(0, 0.875, side * 0.355));
+          bin.add(box(0.04, 0.07, 0.75), wood, at(side * 0.68, 0.875, 0));
+        }
+        [-0.5, -0.17, 0.17, 0.5].forEach((rx, i) => {
+          bin.add(cylZ(0.012, 1.12), p.metal, at(rx, 0.93, 0), { cast: false });
+          const team = paint(i % 2 === 0 ? 0xd04a3f : 0x3f6fd0);
+          for (const rz of [-0.2, 0, 0.2]) {
+            bin.add(box(0.05, 0.14, 0.04), team, at(rx, 0.87, rz));
+          }
+          for (const side of [-1, 1]) {
+            bin.add(
+              cylZ(0.03, 0.1),
+              paint(0x1b1f27),
+              at(rx, 0.93, side * 0.6),
+              {
+                cast: false,
+              },
+            );
+          }
+        });
+        for (const sx2 of [-1, 1]) {
+          for (const sz2 of [-1, 1]) {
+            bin.add(
+              box(0.07, 0.68, 0.07),
+              wood,
+              at(sx2 * 0.62, 0.34, sz2 * 0.3),
+            );
+          }
+        }
+        return;
+      }
+      case "pool": {
+        const wood = paint(0x5a3a22);
+        bin.add(rbox(2.4, 0.18, 1.3, 0.03), wood, at(0, 0.71, 0));
+        bin.add(box(2.1, 0.02, 1.0), paint(0x1f7a4a, 0.95), at(0, 0.81, 0), {
+          cast: false,
+        });
+        for (const side of [-1, 1]) {
+          bin.add(box(2.4, 0.07, 0.15), wood, at(0, 0.855, side * 0.575));
+          bin.add(box(0.15, 0.07, 1.0), wood, at(side * 1.125, 0.855, 0));
+        }
+        const hole = paint(0x0a0a0a);
+        for (const hx of [-1.04, 0, 1.04]) {
+          for (const hz of [-0.5, 0.5]) {
+            if (hx === 0 || Math.abs(hx) > 1) {
+              bin.add(cyl(0.065, 0.065, 0.004, 10), hole, at(hx, 0.822, hz), {
+                cast: false,
+              });
+            }
+          }
+        }
+        for (const sx2 of [-1, 1]) {
+          for (const sz2 of [-1, 1]) {
+            bin.add(
+              box(0.14, 0.62, 0.14),
+              wood,
+              at(sx2 * 1.0, 0.31, sz2 * 0.45),
+            );
+          }
+        }
+        return;
+      }
+      case "console":
+        bin.add(rbox(0.3, 0.06, 0.22, 0.015), paint(0x2b2f3a), at(0, 0.03, 0));
+        bin.add(
+          box(0.2, 0.006, 0.012),
+          paint(0x3ed07a, 0.4),
+          at(0, 0.062, 0.09),
+          {
+            cast: false,
+          },
+        );
+        return;
+      case "ball":
+        bin.add(sphere(0.02), paint(0xfff4e0), at(0, 0.02, 0), { cast: false });
+        return;
+      case "paddle":
+        bin.add(
+          cyl(0.075, 0.075, 0.012, 14),
+          paint(0xc94a3a),
+          at(0, 0.006, 0),
+          {
+            cast: false,
+          },
+        );
+        bin.add(box(0.025, 0.012, 0.08), paint(0xc89a6a), at(0, 0.006, 0.11), {
+          cast: false,
+        });
+        return;
+      case "poolBalls": {
+        const colors = [0xd9382c, 0xf1c232, 0x2f6fd0, 0x16171c, 0xf4f1ea];
+        [
+          [0, 0],
+          [0.052, 0.03],
+          [0.052, -0.03],
+          [0.104, 0],
+          [-0.5, 0],
+        ].forEach(([dx, dz], i) => {
+          bin.add(
+            sphere(0.026),
+            paint(colors[i] ?? 0xffffff, 0.3),
+            at(dx ?? 0, 0.026, dz ?? 0),
+            {
+              cast: false,
+            },
+          );
+        });
+        return;
+      }
+      case "plate":
+        bin.add(cyl(0.1, 0.075, 0.016, 14), p.ceramic, at(0, 0.008, 0), {
+          cast: false,
+        });
+        return;
+      case "cup":
+        bin.add(cyl(0.036, 0.03, 0.08, 10), p.mug, at(0, 0.04, 0), {
+          cast: false,
+        });
+        return;
+      case "bowl": {
+        bin.add(
+          cyl(0.13, 0.08, 0.1, 14),
+          paint(0xc8704c, 0.8),
+          at(0, 0.05, 0),
+          {
+            cast: false,
+          },
+        );
+        [
+          [-0.05, 0.02, 0xe8863a],
+          [0.05, -0.02, 0xd9382c],
+          [0.0, 0.05, 0xf1c232],
+        ].forEach(([dx, dz, color]) => {
+          bin.add(
+            sphere(0.05),
+            paint(color ?? 0xffffff, 0.5),
+            at(dx ?? 0, 0.13, dz ?? 0),
+            {
+              cast: false,
+            },
+          );
+        });
+        return;
+      }
+      case "tvScreen": {
+        const tv = m.tv();
+        const face = new Mesh(own(new PlaneGeometry(1.2, 0.66)), tv.material);
+        face.position.set(g.x, y0, g.z);
+        face.rotation.y = ry;
+        loose.add(face);
+        if (tv.map && !ambient.screens.includes(tv.map))
+          ambient.screens.push(tv.map);
+        return;
+      }
+    }
+  };
+  for (const g of plan.gadgets) {
+    if (g.level <= level) placeGadget(g);
+  }
+
+  // The names of the rooms, painted on the floor at their entrances.
+  for (const decal of plan.decals) {
+    const plate = own(new PlaneGeometry(decal.width, decal.depth));
+    plate.rotateX(-Math.PI / 2);
+    // Floors draw with a polygon offset: the lettering needs a stronger one to show over them.
+    const sign = m.sign(decal.text, decal.color);
+    sign.polygonOffset = true;
+    sign.polygonOffsetFactor = -6;
+    sign.polygonOffsetUnits = -6;
+    const mesh = new Mesh(plate, sign);
+    mesh.position.set(decal.x, 0.02, decal.z);
+    loose.add(mesh);
   }
 
   // Small things on the desks (high quality): a mug and some papers.
@@ -686,7 +932,6 @@ export function buildFurniture(
   // ---- lights (high quality) ----------------------------------------------
 
   if (level >= 3) {
-    const rest = layout.service.rest;
     const lamp = (
       x: number,
       y: number,
@@ -700,8 +945,10 @@ export function buildFurniture(
       loose.add(light);
       lights.push({ light, day, night });
     };
-    lamp(minX + width * 0.2, 2.4, rest.furnitureZ + 1.4, 3, 9, 0xffd9a0);
-    lamp(maxX - width * 0.17, 2.4, rest.furnitureZ + 1.4, 3, 9, 0xffe6bf);
+    const [gameRoom, kitchenRoom] = layout.activities.rooms;
+    if (gameRoom) lamp(gameRoom.x, 2.6, gameRoom.z - 0.4, 3, 9, 0xffd9a0);
+    if (kitchenRoom)
+      lamp(kitchenRoom.x, 2.6, kitchenRoom.z - 0.4, 3, 9, 0xffe6bf);
     lamp(manager.x, 2.6, manager.z + 1.0, 2.5, 8, 0xffd9a0);
     lamp(tools.x, 2.6, tools.z + 1.0, 2.5, 7, 0xbfe6ff);
   }
