@@ -55,3 +55,7 @@ Uma spec está pronta para implementação quando:
 - [`033-agents-open-in-3d-toggle.md`](./033-agents-open-in-3d-toggle.md) — Toggle "Abrir no 3D": ao enviar o prompt, vai ao escritório e executa lá. Fatia 4 de 6 (rodada 2). `done`
 - [`034-agents-office-chain-walk.md`](./034-agents-office-chain-walk.md) — No encadeamento, a pessoa de origem caminha até a do destino. Fatia 5 de 6 (rodada 2). `done`
 - [`035-agents-office-sleeping-zzz.md`](./035-agents-office-sleeping-zzz.md) — "Zzz" animados quando o agente dorme. Fatia 6 de 6 (rodada 2). `done`
+- [`036-agents-office-kitchen-game-room.md`](./036-agents-office-kitchen-game-room.md) — Cozinha e sala de jogos no escritório 3D, com pontos de atividade e rotas. Fatia 1 de 4 (vida no escritório). `approved`
+- [`037-agents-office-idle-routine.md`](./037-agents-office-idle-routine.md) — Agente ocioso reveza entre comer na cozinha e cochilar na mesa. Fatia 2 de 4. `approved`
+- [`038-agents-office-game-room-play.md`](./038-agents-office-game-room-play.md) — Jogar sozinho ou em dupla na sala de jogos. Fatia 3 de 4. `approved`
+- [`039-agents-office-phone-on-task.md`](./039-agents-office-phone-on-task.md) — Tarefa chegando: celular a caminho da mesa; dormindo, só acorda e usa o PC. Fatia 3 de 4. `approved`
