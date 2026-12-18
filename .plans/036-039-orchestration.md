@@ -3,7 +3,7 @@
 > **Range:** 036-039
 > **Criado em:** 2026-12-18
 > **Branch base:** feat/rag-ingestion @ c9b8ce6
-> **Status:** running
+> **Status:** done (integração local; push pendente)
 
 ## 1. Specs do range
 
@@ -43,6 +43,9 @@ Estados: `pendente | executando | mesclada | bloqueada | falhou | pulada`.
 - 2026-12-18 — [037] concluído: RESULTADO ok, commit `cc7ee73`.
 - 2026-12-18 — onda 2 integrada: merge `e6900ce`, QA verde (web 580, api 842, pr-qa 240, issue-agent 178); push bloqueado pelo 403.
 - 2026-12-18 — [038] e [039] subagentes lançados (background) em `../almanac-spec-038` e `../almanac-spec-039`.
+- 2026-12-18 — [038] concluído: RESULTADO ok, commits `12514cd` e `d0ae04e`. [039] concluído: RESULTADO ok, commit `6e86ca5`.
+- 2026-12-18 — onda 3 integrada: merges `2372659` (038) e `51ab367` (039); conflitos em `motion-system.ts`, `person-rig.ts` e `CREDITS.md` resolvidos mantendo as duas lógicas; QA verde (lint, tipos, build, web 637, api 842, pr-qa 240, issue-agent 178) e smoke no navegador com os três comportamentos juntos, sem erros no console.
+- 2026-12-18 — docs registrados em `ARCHITECTURE.md` e `BUSINESS.md`; worktrees e branches `spec/*` removidos. Push pendente (403).
 
 ## 5. Resultado consolidado
 
@@ -50,3 +53,5 @@ Estados: `pendente | executando | mesclada | bloqueada | falhou | pulada`.
 | ---- | --------- | -------------------- | --------- | ----- | -------------------- |
 | 036  | ok        | `e27269b`, `5a2d246` | `a2bd3ad` | verde | CA5 (60 fps) parcial |
 | 037  | ok        | `cc7ee73`            | `e6900ce` | verde | nenhum               |
+| 038  | ok        | `12514cd`, `d0ae04e` | `2372659` | verde | nenhum               |
+| 039  | ok        | `6e86ca5`            | `51ab367` | verde | nenhum               |
