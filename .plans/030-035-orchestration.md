@@ -1,0 +1,46 @@
+# Orquestração — specs 030–035
+
+> **Range:** 030-035
+> **Criado em:** 2026-12-17
+> **Branch base:** feat/rag-ingestion @ 5cb9c0e
+> **Status:** running
+
+## 1. Specs do range
+
+| Spec | Título                     | Status   | Worktree            | Branch   | Estado     | Observações                            |
+| ---- | -------------------------- | -------- | ------------------- | -------- | ---------- | -------------------------------------- |
+| 030  | Pessoas no lugar dos robôs | approved | —                   | spec/030 | pendente   | onda 1; precisa dos modelos CC0        |
+| 031  | Ambiente do escritório     | approved | —                   | spec/031 | pendente   | onda 1; precisa dos ativos CC0         |
+| 032  | Prompt no painel do 3D     | approved | ../almanac-spec-032 | spec/032 | executando | onda 1, lote A (não precisa de ativos) |
+| 033  | Toggle "Abrir no 3D"       | approved | —                   | spec/033 | pendente   | onda 2                                 |
+| 034  | Agente caminha até o outro | approved | —                   | spec/034 | pendente   | onda 2                                 |
+| 035  | "Zzz" ao dormir            | approved | —                   | spec/035 | pendente   | onda 2                                 |
+
+## 2. Ondas
+
+| Onda | Specs         | Lançada em | Concluída em | Merge/push |
+| ---- | ------------- | ---------- | ------------ | ---------- |
+| 1A   | 032           | —          | —            | —          |
+| 1B   | 030, 031      | —          | —            | —          |
+| 2    | 033, 034, 035 | —          | —            | —          |
+
+A onda 1 foi dividida em lotes: subagentes em segundo plano não baixam arquivos, e a 030 e a 031 dependem de pacotes CC0 que precisam estar em disco antes. A 032 não depende deles e começa já. A 033 depende da 032 e só entra depois do merge dela.
+
+## 3. Grafo de dependências
+
+```text
+027+028 → 030 → 034 (também 029)
+027+028 → 030 → 035
+027+028 → 031
+027     → 032 → 033
+```
+
+## 4. Log de progresso
+
+- Specs 030-035 aprovadas pelo usuário no chat; commit `5cb9c0e`.
+- Decisões do orquestrador: integrar em feat/rag-ingestion; infra com docker compose (já no ar); git direto; push bloqueado por 403 (pendente desde a orquestração anterior).
+
+## 5. Resultado consolidado
+
+| Spec | Resultado | Commit da spec | Merge | QA  | Bloqueios |
+| ---- | --------- | -------------- | ----- | --- | --------- |
