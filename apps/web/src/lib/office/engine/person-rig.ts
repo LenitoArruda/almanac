@@ -38,6 +38,14 @@ import {
 import { buildShell, mergeShells, type Garment } from "./person-shells";
 import { gestureClip, gestureJoints, type Gesture } from "./person-gestures";
 import {
+  PHONE_ARM,
+  PHONE_EASE,
+  PhoneParts,
+  PhoneProp,
+  clipRest,
+  phoneJoints,
+} from "./phone-prop";
+import {
   CLIP_NAMES,
   JOINT_BONES,
   JOINT_ORDER,
@@ -87,6 +95,8 @@ export class PersonKit {
   /** What a person holds while eating or drinking (spec 037), built here: a bun and a cup. */
   readonly food = new MeshStandardMaterial({ color: 0xd9a066, roughness: 0.8 });
   readonly cup = new MeshStandardMaterial({ color: 0xf1ede4, roughness: 0.45 });
+  /** The phone of spec 039, built in code. */
+  readonly phone = new PhoneParts();
   readonly lens = new MeshStandardMaterial({
     color: 0x1b1d22,
     roughness: 0.35,
@@ -175,6 +185,7 @@ export class PersonKit {
     this.lens.dispose();
     this.food.dispose();
     this.cup.dispose();
+    this.phone.dispose();
   }
 }
 
@@ -230,6 +241,8 @@ type Dressed = {
   bones: Partial<Record<JointKey, Bone>>;
   /** What the clip last wrote to each posed bone, before the pose turned it. */
   base: Partial<Record<JointKey, Quaternion>>;
+  /** The arm that holds the phone at rest (first frame of the idle clip): what it blends to, so the gait does not swing it. */
+  rest: Partial<Record<JointKey, Quaternion>>;
   head: Bone | null;
   actions: Map<ClipId, AnimationAction>;
   materials: Material[];
@@ -244,6 +257,8 @@ const q1 = new Quaternion();
 const q2 = new Quaternion();
 const q3 = new Quaternion();
 const e3 = new Vector3();
+const e4 = new Vector3();
+const e5 = new Vector3();
 const euler = new Euler(0, 0, 0, "XYZ");
 
 export class PersonRig {
@@ -278,6 +293,8 @@ export class PersonRig {
   activity: "none" | ActivityPoseId = "none";
   /** What is in the right hand: a bite of food or a cup (spec 037). */
   holding: "none" | "food" | "cup" = "none";
+  /** The phone is in hand, looking at it while walking to the desk (spec 039); set by the motion system. */
+  phone = false;
 
   model: RobotModel;
   private readonly lift = new Group();
@@ -285,6 +302,8 @@ export class PersonRig {
   private readonly aura: Mesh;
   private readonly heldFood: Mesh;
   private readonly heldCup: Mesh;
+  private readonly heldPhone: PhoneProp;
+  private phoneBlend = 0;
   private readonly auraMat: MeshBasicMaterial;
   private readonly standInMats: MeshStandardMaterial[] = [];
   private dressed: Dressed | null = null;
@@ -332,6 +351,8 @@ export class PersonRig {
 
     this.buildStandIn();
     this.lift.add(this.standIn);
+    this.heldPhone = new PhoneProp(kit.phone);
+    this.lift.add(this.heldPhone.group);
 
     this.anchors.head.position.set(0, 2.2, 0);
     this.root.add(this.anchors.head);
@@ -672,12 +693,25 @@ export class PersonRig {
       const bone = byName.get(JOINT_BONES[key]);
       if (bone) bones[key] = bone;
     }
+    const rest: Partial<Record<JointKey, Quaternion>> = {};
+    for (const key of PHONE_ARM) {
+      const quaternion = new Quaternion();
+      if (
+        clipRest(
+          assets.clips.get(CLIP_NAMES.idle),
+          JOINT_BONES[key],
+          quaternion,
+        )
+      )
+        rest[key] = quaternion;
+    }
     return {
       figure,
       mixer,
       skeleton,
       bones,
       base: {},
+      rest,
       head: headBone,
       actions,
       materials,
@@ -694,12 +728,15 @@ export class PersonRig {
     const sits =
       this.posture === "sit" ||
       (this.posture === "auto" && this.deskFactor > 0.6);
-    const seated = !moving && sits;
+    const phoning = this.phone && this.gesture === "none";
+    const seated = !moving && sits && !phoning;
     const { clip, speed } = moving
       ? gaitFor(this.speed / d.scale)
       : this.gesture !== "none"
         ? gestureClip(this.gesture)
-        : clipFor(this.poseKey(), { seated });
+        : phoning
+          ? { clip: "idle" as const, speed: 1 }
+          : clipFor(this.poseKey(), { seated });
     this.playClip(d, clip, speed);
 
     // The pelvis sits further back, and lower, in the sitting clips: move the
@@ -737,6 +774,7 @@ export class PersonRig {
 
     this.layer(d, dt, this.reduced ? this.seed : time + this.seed, moving);
     this.placeHeld(d, moving);
+    this.placePhone(d, dt);
 
     // The anchor follows the head, above it.
     if (d.head) {
@@ -769,6 +807,21 @@ export class PersonRig {
     item.position.set(e3.x, e3.y + (hold === "cup" ? 0.05 : 0.025), e3.z);
   }
 
+  /** Puts the phone in the right hand, screen to the face; it comes out and goes away smoothly. */
+  private placePhone(d: Dressed, dt: number): void {
+    const on = this.phone && this.gesture === "none" && !this.reduced;
+    const hand = d.bones.handR;
+    const elbow = d.bones.foreR;
+    if (!hand || !elbow || !d.head) {
+      this.heldPhone.hide();
+      return;
+    }
+    hand.getWorldPosition(e3);
+    elbow.getWorldPosition(e5);
+    d.head.getWorldPosition(e4);
+    this.heldPhone.place(this.lift, on, e3, e5, e4, dt);
+  }
+
   private playClip(d: Dressed, id: ClipId, speed: number): void {
     const next = d.actions.get(id);
     if (!next) return;
@@ -789,21 +842,30 @@ export class PersonRig {
 
   /** Eases the bone rotations of the pose and applies them over the clip. */
   private layer(d: Dressed, dt: number, t: number, moving: boolean): void {
-    const want = moving
-      ? ({} as Partial<Record<JointKey, Euler3>>)
-      : this.gesture !== "none"
-        ? gestureJoints(this.gesture, t)
-        : poseSpecOf(this.poseKey()).joints(t);
+    const phoning = this.phone && this.gesture === "none" && !this.reduced;
+    this.phoneBlend = damp(this.phoneBlend, phoning ? 1 : 0, PHONE_EASE, dt);
+    const want = phoning
+      ? phoneJoints(t)
+      : moving
+        ? ({} as Partial<Record<JointKey, Euler3>>)
+        : this.gesture !== "none"
+          ? gestureJoints(this.gesture, t)
+          : poseSpecOf(this.poseKey()).joints(t);
+    const rate = phoning || this.phoneBlend > 0.01 ? PHONE_EASE : POSE_EASE;
     this.lift.updateWorldMatrix(true, false);
     this.lift.getWorldQuaternion(q1); // the figure's own frame
     for (const key of JOINT_ORDER) {
       const cur = this.current[key];
       const goal = want[key] ?? [0, 0, 0];
       for (let i = 0; i < 3; i++)
-        cur[i] = damp(cur[i] as number, goal[i] as number, POSE_EASE, dt);
+        cur[i] = damp(cur[i] as number, goal[i] as number, rate, dt);
       const bone = d.bones[key];
       if (!bone) continue;
       (d.base[key] ??= new Quaternion()).copy(bone.quaternion);
+      // The arm with the phone holds still while the legs walk: it leaves the swing of the clip.
+      const rest = d.rest[key];
+      if (rest && this.phoneBlend > 0.001)
+        bone.quaternion.slerp(rest, this.phoneBlend);
       if (Math.abs(cur[0]) + Math.abs(cur[1]) + Math.abs(cur[2]) < 0.002)
         continue;
       // q' = P^-1 F D F^-1 P q: turn the bone about the figure's axes, whatever its own are.

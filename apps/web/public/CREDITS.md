@@ -90,3 +90,7 @@ file or credit: the ping-pong table, the foosball table, the pool table, the
 console, the paddles, the pool balls, the plates, cups and bowl, and the picture
 on the television (a retro game drawn on a canvas, `engine/textures.ts`). No
 asset was downloaded for this spec.
+
+## Phone (spec 039)
+
+The phone a person looks at on the way back to the desk is **built in code** (`engine/phone-prop.ts`): a dark box with a lit screen. No asset was downloaded.
