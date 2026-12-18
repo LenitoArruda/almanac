@@ -19,9 +19,15 @@ const ELEVATION = MathUtils.degToRad(58);
 const MIN_DISTANCE = 6;
 const FOCUS_DISTANCE = 11;
 const DRAG_THRESHOLD_PX = 5;
+/** The height of the walls, for keeping the back wall in view (see `WALL_HEIGHT`). */
+const WALL_TOP = 4;
+/** How much of the screen the floor may take when the whole office is in view. */
+const FIT_NDC = 0.97;
 
 export class CameraRig {
   readonly camera = new PerspectiveCamera(FOV, 1, 0.5, 200);
+  private readonly probe = new PerspectiveCamera(FOV, 1, 0.5, 400);
+  private readonly corner = new Vector3();
   private readonly goal = { x: 0, z: 0, distance: 30 };
   private readonly view = { x: 0, z: 0, distance: 30 };
   private bounds = { minX: -10, maxX: 10, minZ: -10, maxZ: 10 };
@@ -68,15 +74,54 @@ export class CameraRig {
     return { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2 };
   }
 
+  /**
+   * How far the camera must stand to keep the whole floor, and the top of the
+   * back wall, on screen. The camera is tilted, so the half of the office nearest
+   * to it takes more of the screen than the far half: a formula that treats the
+   * floor as symmetric around the target clips the front once it is deep (spec
+   * 036 made it deeper). The distance is found by projecting the corners, so it
+   * holds for any size and aspect ratio.
+   */
   fitDistance(): number {
     const { minX, maxX, minZ, maxZ } = this.bounds;
-    const aspect = this.width / this.height;
-    const halfW = (maxX - minX) / 2 + 1;
-    const halfD = ((maxZ - minZ) / 2 + 1) * Math.sin(ELEVATION) + 2;
-    const vfov = MathUtils.degToRad(FOV);
-    const forHeight = halfD / Math.tan(vfov / 2);
-    const forWidth = halfW / (Math.tan(vfov / 2) * aspect);
-    return Math.max(MIN_DISTANCE + 2, Math.max(forHeight, forWidth));
+    const centre = this.centre();
+    const margin = 1;
+    const corners = [
+      [minX - margin, 0, minZ - margin],
+      [maxX + margin, 0, minZ - margin],
+      [minX - margin, 0, maxZ + margin],
+      [maxX + margin, 0, maxZ + margin],
+      [minX - margin, WALL_TOP, minZ - margin],
+      [maxX + margin, WALL_TOP, minZ - margin],
+    ] as const;
+    const probe = this.probe;
+    probe.aspect = this.width / this.height;
+    probe.updateProjectionMatrix();
+    const fits = (distance: number) => {
+      probe.position.set(
+        centre.x,
+        distance * Math.sin(ELEVATION),
+        centre.z + distance * Math.cos(ELEVATION),
+      );
+      probe.lookAt(centre.x, 0, centre.z);
+      probe.updateMatrixWorld();
+      return corners.every(([x, y, z]) => {
+        this.corner.set(x, y, z).project(probe);
+        return (
+          Math.abs(this.corner.x) <= FIT_NDC &&
+          Math.abs(this.corner.y) <= FIT_NDC
+        );
+      });
+    };
+    let low = MIN_DISTANCE + 2;
+    let high = 400;
+    if (fits(low)) return low;
+    for (let i = 0; i < 30; i += 1) {
+      const mid = (low + high) / 2;
+      if (fits(mid)) high = mid;
+      else low = mid;
+    }
+    return high;
   }
 
   resize(width: number, height: number): void {

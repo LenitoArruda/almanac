@@ -503,8 +503,8 @@ function restProps(layout: OfficeLayout): {
         });
       }
     });
-    // The back of the gap: a row of shelves against the front edge.
-    fillRow(from, gap.to, [{ w: 0.8 }], 0.5).forEach(({ x }) => {
+    // The back of the gap: a few shelves, well apart, against the front edge.
+    fillRow(from, gap.to, [{ w: 0.8 }], 2.2).forEach(({ x }) => {
       add({
         model: "bookcaseOpen",
         x: x + shift,

@@ -15,9 +15,9 @@ Mapa dos critérios para passos e testes:
 - CA2 (1, 10 e 30 agentes sem sobreposição): passo 3; testes de contrato do layout (`layout-contract.test.ts` segue verde) e de sobreposição de 1 a 30 agentes em `activities.test.ts` e `scene-plan.test.ts`.
 - CA3 (caminho sem atravessar móveis, sem beco): passo 3; `routing.test.ts` e `activities.test.ts` (rota de cada mesa a cada ponto e de volta).
 - CA4 (capacidade e lugar único): passo 1; `activities.test.ts` (`claimSpot`).
-- CA5 (60 fps nos níveis médio e baixo, peso): passos 4 e 5 (peças mescladas, objetos pequenos só nos níveis altos); teste de peso do kit; medição de quadros no QA manual (não confiável em segundo plano).
+- CA5 (60 fps nos níveis médio e baixo, peso): passos 4 e 5 (peças mescladas, objetos pequenos só nos níveis altos); teste de peso do kit (verificado). **60 fps com 30 agentes NÃO foi medido** (navegador em segundo plano, sem hardware real): fica como pendência de QA em máquina real.
 - CA6 (licença registrada): passo 6; teste de créditos em `credits.test.ts`.
-- CA7 (reduced motion): passo 5; TV entra em `ambient.screens` (parada com reduced motion), bolinha é estática; teste em `ambient.test.ts` e `furniture.test.ts`.
+- CA7 (reduced motion): passo 5; TV entra em `ambient.screens` (parada com reduced motion), bolinha é estática; teste em `engine/furniture.test.ts`.
 
 ## 3. Escopo
 
@@ -60,7 +60,7 @@ Pessoas usando os ambientes (037, 038), celular (039), som, física de bolinha, 
 
 ## 7. Riscos e mitigação
 
-- Escritório mais fundo com a câmera mais longe: conferir o enquadramento em 4 e 30 agentes.
+- Escritório mais fundo com a câmera mais longe: a distância de enquadramento agora é achada projetando os cantos do piso e do fundo da parede (`engine/camera-rig.ts`), com teste de 1 a 30 agentes em três proporções de tela.
 - Corredores apertados: testes de colisão (raio 0,4) para cada rota; folgas mínimas desenhadas nas constantes.
 - Peso e custo: peças mescladas por material, kit sem novos pacotes, pecinhas só nos níveis altos.
 

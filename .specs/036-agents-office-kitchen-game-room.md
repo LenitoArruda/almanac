@@ -40,7 +40,7 @@ Ao final desta entrega, o escritório tem uma **cozinha** (bancada, geladeira, f
 - [x] **CA2:** dado a conta com 1, 10 e 30 agentes, quando a cena carrega, então o layout abre espaço para os dois ambientes sem sobrepor mesas, corredores ou outros ambientes.
 - [x] **CA3:** dado cada ponto de atividade, quando o roteamento calcula o trajeto desde qualquer mesa, então existe um caminho que não atravessa móveis e nunca fica sem saída.
 - [x] **CA4:** dado a capacidade de um ponto, quando a rota pede um lugar, então o sistema entrega um lugar livre ou informa que está cheio, sem dar o mesmo lugar a duas pessoas.
-- [x] **CA5:** dado os níveis médio e baixo e 30 agentes, quando a cena roda, então mantém 60 quadros por segundo e a carga dos ativos novos cabe no teto de peso definido pela 031.
+- [ ] **CA5 (parcial):** dado os níveis médio e baixo e 30 agentes, quando a cena roda, então mantém 60 quadros por segundo e a carga dos ativos novos cabe no teto de peso definido pela 031. _Peso verificado por teste; 60 fps ainda não medido em hardware real (pendência de QA)._
 - [x] **CA6:** dado qualquer ativo 3D novo, quando entra no projeto, então tem licença permissiva registrada em `CREDITS.md`.
 - [x] **CA7:** dado `prefers-reduced-motion`, quando a cena carrega, então os ambientes aparecem sem animação decorativa (TV e bolinha estáticas).
 
