@@ -665,6 +665,15 @@ export class PersonRig {
       (STAND_SHIFT + (SEAT_SHIFT - STAND_SHIFT) * sb) * d.scale,
     );
 
+    // Low quality animates every other frame: on the skipped one nothing is touched, so the
+    // bones keep the pose of the last frame (resetting them here and returning made the limbs
+    // flicker between the layered and the bare clip pose at half the frame rate).
+    if (!this.reduced && this.kit.detail === 1) {
+      this.skipFrame = !this.skipFrame;
+      if (this.skipFrame) return;
+      dt *= 2;
+    }
+
     // The mixer only writes a track again when its value changes, so give it back
     // the clip's own rotations before the pose turned them (else they pile up).
     for (const key of JOINT_ORDER) {
@@ -675,11 +684,6 @@ export class PersonRig {
     // With reduced motion the clock stands still: every pose is a held frame.
     if (this.reduced) {
       d.mixer.update(0);
-    } else if (this.kit.detail === 1) {
-      // Low quality animates every other frame (clip and bone rotations together).
-      this.skipFrame = !this.skipFrame;
-      if (this.skipFrame) return;
-      d.mixer.update(dt * 2);
     } else {
       d.mixer.update(dt);
     }
