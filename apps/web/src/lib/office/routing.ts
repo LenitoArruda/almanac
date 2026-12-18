@@ -1,5 +1,5 @@
 import { DESK_PITCH_X, SEAT_OFFSET, type OfficeLayout } from "./layout";
-import type { StationWish } from "./stations";
+import { LANE_BELOW_ROW, type StationWish } from "./stations";
 
 /**
  * How robots walk (spec 028), pure: no Three.js. The office has a network of
@@ -23,10 +23,9 @@ export type RouteGraph = {
   transit: boolean[];
   /** Standing-spot node of each shared station, by spot number. */
   spots: Record<Exclude<StationWish, "desk">, number[]>;
+  /** Standing-spot node of the rest area (spec 031), by spot number; its station is not a wish yet. */
+  restSpots: number[];
 };
-
-/** Centre of the free band between two desk rows: desks end at +0.6, the next chair back is at +3.7. */
-const LANE_BELOW_ROW = 2.15;
 
 const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const keyOf = (p: Point) => `${p.x.toFixed(3)}|${p.z.toFixed(3)}`;
@@ -74,6 +73,9 @@ export function buildGraph(layout: OfficeLayout): RouteGraph {
     for (const s of station.slots) spotColumns.add(Number(s.x.toFixed(3)));
   }
 
+  const restColumns = new Set<number>();
+  for (const s of service.rest.slots) restColumns.add(Number(s.x.toFixed(3)));
+
   // Vertical aisles, with a junction at the height of every seat row.
   for (let k = 0; k <= cols; k += 1) {
     const ids: number[] = [];
@@ -87,6 +89,7 @@ export function buildGraph(layout: OfficeLayout): RouteGraph {
   for (let j = 0; j <= rows; j += 1) {
     const xs = Array.from({ length: cols + 1 }, (_, k) => aisleX(k));
     if (j === 0) xs.push(...spotColumns);
+    if (j === rows) xs.push(...restColumns);
     xs.sort((a, b) => a - b);
     chain(xs.map((x) => node(x, laneZ(j))));
   }
@@ -116,9 +119,22 @@ export function buildGraph(layout: OfficeLayout): RouteGraph {
       chain([node(x, service.laneZ), ...ids]);
     }
   }
+  // Rest spots (spec 031): columns hang from the lane below the last desk row.
+  const restSpots: number[] = [];
+  const restByColumn = new Map<number, number[]>();
+  service.rest.slots.forEach((slot, i) => {
+    const id = node(slot.x, slot.z);
+    restSpots[i] = id;
+    const key = Number(slot.x.toFixed(3));
+    restByColumn.set(key, [...(restByColumn.get(key) ?? []), id]);
+  });
+  for (const [x, ids] of restByColumn) {
+    ids.sort((a, b) => (points[a]?.z ?? 0) - (points[b]?.z ?? 0));
+    chain([node(x, laneZ(rows)), ...ids]);
+  }
   const seatSet = new Set(seats);
   const transit = points.map((_, i) => !seatSet.has(i));
-  return { points, adj, seats, transit, spots };
+  return { points, adj, seats, transit, spots, restSpots };
 }
 
 /** Shortest distances to `goal` and, for each node, the neighbour to step to on the way. */
