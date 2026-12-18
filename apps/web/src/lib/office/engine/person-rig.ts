@@ -66,7 +66,10 @@ const HEIGHT_M: Record<Gender, number> = { female: 1.86, male: 1.98 };
 const SEAT_SHIFT = 0.22;
 const SEAT_LIFT = 0.09;
 const STAND_SHIFT = 0.04;
-const FADE = 0.3;
+/** Seconds to blend one clip into the next: slow enough that a change of state does not snap. */
+const FADE = 0.7;
+/** How fast the bone rotations of a pose ease to a new pose (per second; ~0.3 s to settle most of the way). */
+const POSE_EASE = 3.5;
 
 const damp = (current: number, target: number, rate: number, dt: number) =>
   current + (target - current) * (1 - Math.exp(-rate * dt));
@@ -722,7 +725,7 @@ export class PersonRig {
       const cur = this.current[key];
       const goal = want[key] ?? [0, 0, 0];
       for (let i = 0; i < 3; i++)
-        cur[i] = damp(cur[i] as number, goal[i] as number, 9, dt);
+        cur[i] = damp(cur[i] as number, goal[i] as number, POSE_EASE, dt);
       const bone = d.bones[key];
       if (!bone) continue;
       (d.base[key] ??= new Quaternion()).copy(bone.quaternion);
