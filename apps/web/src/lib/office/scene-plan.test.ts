@@ -13,6 +13,8 @@ import {
 import {
   buildScenePlan,
   footprintOf,
+  GADGET_SIZE,
+  gadgetFootprint,
   KIT_MODELS,
   MODEL_SIZE,
   officeObstacles,
@@ -24,14 +26,22 @@ const hits = (p: Point, o: Obstacle) =>
   Math.abs(p.x - o.x) < o.width / 2 + ROBOT_R &&
   Math.abs(p.z - o.z) < o.depth / 2 + ROBOT_R;
 
-/** Points along every corridor of the graph, 0.25 apart. */
+/**
+ * Points along every corridor of the graph, 0.25 apart. The last step into a
+ * seat of a room (a sofa, a dining chair) is left out: that person sits at the
+ * furniture by design (`activities.test.ts` walks every route up to it).
+ */
 function corridorPoints(graph: RouteGraph): Point[] {
   const out: Point[] = [];
+  const sitting = new Set(
+    Object.values(graph.activitySpots).filter((id) => !graph.transit[id]),
+  );
   graph.adj.forEach((edges, a) => {
     const from = graph.points[a];
     if (!from) return;
     for (const { to } of edges) {
       if (to < a) continue;
+      if (sitting.has(a) || sitting.has(to)) continue;
       const end = graph.points[to];
       if (!end) continue;
       const n = Math.max(
@@ -71,11 +81,11 @@ describe("scene plan (spec 031)", () => {
     },
   );
 
-  it("has the zones of work, tools, manager, rest and pantry, and windows (CA1)", () => {
+  it("has the zones of work, tools, manager, rest, game room and kitchen, and windows (CA1)", () => {
     for (const n of [1, 12, 30]) {
       const plan = buildScenePlan(buildLayout(n));
       expect(new Set(plan.zones.map((z) => z.id))).toEqual(
-        new Set(["work", "tools", "manager", "rest", "pantry"]),
+        new Set(["work", "tools", "manager", "rest", "games", "kitchen"]),
       );
       expect(plan.windows.length).toBeGreaterThanOrEqual(2);
       for (const tag of ["lounge", "pantry", "decor", "bench", "manager"]) {
@@ -96,6 +106,25 @@ describe("scene plan (spec 031)", () => {
     ]) {
       expect(plan.props.some((p) => p.level === 1 && p.tag === tag)).toBe(true);
     }
+  });
+
+  it("builds the tables of the game room in code, with a footprint and small things only at the higher levels (spec 036)", () => {
+    const plan = buildScenePlan(buildLayout(10));
+    const kinds = new Set(plan.gadgets.map((g) => g.kind));
+    for (const kind of ["pingPong", "foosball", "pool", "tvScreen"] as const) {
+      expect(kinds.has(kind)).toBe(true);
+    }
+    for (const g of plan.gadgets) {
+      if (g.kind === "pingPong" || g.kind === "foosball" || g.kind === "pool") {
+        expect(g.level).toBe(1);
+        expect(g.solid).toBe(true);
+        expect(gadgetFootprint(g).width).toBeCloseTo(GADGET_SIZE[g.kind][0]);
+      }
+      if (["ball", "paddle", "plate", "cup", "bowl"].includes(g.kind)) {
+        expect(g.level).toBe(3);
+      }
+    }
+    expect(plan.decals.map((d) => d.text)).toEqual(["GAME ROOM", "KITCHEN"]);
   });
 
   it("only uses models of the kit list, each with a known size", () => {
@@ -129,8 +158,8 @@ describe("scene plan (spec 031)", () => {
       const seatNodes = new Set(graph.seats);
       const blocking: string[] = [];
       for (const o of officeObstacles(layout)) {
-        // Desks and chairs are covered by the routing tests (a seat is inside its own chair).
-        if (o.tag === "desk" || o.tag === "chair") continue;
+        // Desks, chairs and the seats of the rooms are covered by the routing tests (a seat is inside its own furniture).
+        if (o.tag === "desk" || o.tag === "chair" || o.tag === "seat") continue;
         for (const [i, p] of points.entries()) {
           const nodeIsSeat = graph.points.some(
             (q, id) => seatNodes.has(id) && q.x === p.x && q.z === p.z,
@@ -167,7 +196,7 @@ describe("scene plan (spec 031)", () => {
     const graph = buildGraph(layout);
     expect(graph.restSpots).toHaveLength(layout.service.rest.slots.length);
     const solid = officeObstacles(layout).filter(
-      (o) => o.tag !== "chair" && o.tag !== "desk",
+      (o) => o.tag !== "chair" && o.tag !== "desk" && o.tag !== "seat",
     );
     for (const slot of layout.service.rest.slots) {
       expect(solid.some((o) => hits(slot, o))).toBe(false);

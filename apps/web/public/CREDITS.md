@@ -1,4 +1,4 @@
-# Credits — 3D office (specs 027, 030 and 031)
+# Credits — 3D office (specs 027, 030, 031 and 036)
 
 The scene itself (desks, chairs, plants, shelves, windows, floor, glyph icons) is
 built in code, in `apps/web/src/lib/office/`, in one art direction, with no
@@ -64,18 +64,29 @@ The furnished office loads a subset of the Kenney Furniture Kit. The people of s
   text is kept next to the files, in
   `apps/web/public/office/furniture/LICENSE-kenney-furniture-kit.txt`.
 - **Files:** `apps/web/public/office/furniture/*.glb`, 140 models (2.3 MB in
-  total). The office fetches only the 38 it uses (about 0.4 MB), on demand, with
+  total). The office fetches only the 39 it uses (about 0.5 MB), on demand, with
   the office chunk. If a file fails to load, the scene keeps a procedural piece
   of the same size and place.
 - **Materials:** the kit's materials are unlit, so only the geometry and the
   material names are used; the scene lights them with its own materials.
 
-| Group (files in `office/furniture/`)                                                                                                                                | Use in the scene                                |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| `desk`, `chairDesk`, `computerScreen`, `computerKeyboard`, `computerMouse`, `laptop`                                                                                | Work desks, tools workbench and manager desk    |
-| `lampSquareTable`, `lampRoundTable`, `lampRoundFloor`, `lampSquareFloor`, `books`, `plantSmall1-3`                                                                  | Desk accessories and floor lamps                |
-| `pottedPlant`, `bookcaseClosed`, `bookcaseClosedWide`, `bookcaseOpen`, `coatRackStanding`, `speaker`                                                                | Corner plants, back-wall shelves and decoration |
-| `loungeSofa`, `loungeChair`, `tableCoffee`, `sideTable`, `pillow`, `pillowBlue`, `cabinetTelevision`, `televisionModern`                                            | Rest area (lounge)                              |
-| `kitchenCabinet`, `kitchenSink`, `kitchenFridgeLarge`, `kitchenCoffeeMachine`, `kitchenMicrowave`, `toaster`, `stoolBar`, `trashcan`, `cardboardBoxClosed`, `chair` | Pantry and tools station                        |
+| Group (files in `office/furniture/`)                                                                                                                                                     | Use in the scene                                |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `desk`, `chairDesk`, `computerScreen`, `computerKeyboard`, `computerMouse`, `laptop`                                                                                                     | Work desks, tools workbench and manager desk    |
+| `lampSquareTable`, `lampRoundTable`, `lampRoundFloor`, `lampSquareFloor`, `books`, `plantSmall1`, `plantSmall2`, `plantSmall3`                                                           | Desk accessories and floor lamps                |
+| `pottedPlant`, `bookcaseClosed`, `bookcaseClosedWide`, `bookcaseOpen`, `coatRackStanding`, `speaker`                                                                                     | Corner plants, back-wall shelves and decoration |
+| `loungeSofa`, `loungeChair`, `tableCoffee`, `sideTable`, `pillow`, `pillowBlue`, `cabinetTelevision`, `televisionModern`                                                                 | Rest area (lounge)                              |
+| `kitchenCabinet`, `kitchenSink`, `kitchenFridgeLarge`, `kitchenCoffeeMachine`, `kitchenMicrowave`, `toaster`, `kitchenStoveElectric`, `table`, `trashcan`, `cardboardBoxClosed`, `chair` | Kitchen (spec 036), tools station               |
 
 The other files of the kit are shipped in the folder but not loaded.
+
+## Game room and kitchen (spec 036)
+
+The kitchen (counter run, dining table and chairs) and the sofa and television
+of the game room use the Kenney models listed above. Everything else in the two
+rooms is **built in code**, in `apps/web/src/lib/office/engine/furniture.ts`, from
+boxes, cylinders and spheres in the same flat style, and needs no third-party
+file or credit: the ping-pong table, the foosball table, the pool table, the
+console, the paddles, the pool balls, the plates, cups and bowl, and the picture
+on the television (a retro game drawn on a canvas, `engine/textures.ts`). No
+asset was downloaded for this spec.

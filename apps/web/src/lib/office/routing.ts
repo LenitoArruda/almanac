@@ -25,6 +25,8 @@ export type RouteGraph = {
   spots: Record<Exclude<StationWish, "desk">, number[]>;
   /** Standing-spot node of the rest area (spec 031), by spot number; its station is not a wish yet. */
   restSpots: number[];
+  /** Node of every activity spot (spec 036) by the spot's id; seated ones are destinations only. */
+  activitySpots: Record<string, number>;
 };
 
 const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -132,9 +134,22 @@ export function buildGraph(layout: OfficeLayout): RouteGraph {
     ids.sort((a, b) => (points[a]?.z ?? 0) - (points[b]?.z ?? 0));
     chain([node(x, laneZ(rows)), ...ids]);
   }
+  // The corridors of the game room and the kitchen (spec 036), hung from the rest spots.
+  const { network, points: activityPoints } = layout.activities;
+  for (const line of network.chains) chain(line.map((p) => node(p.x, p.z)));
+  for (const [a, b] of network.joins) link(node(a.x, a.z), node(b.x, b.z));
+  const activitySpots: Record<string, number> = {};
   const seatSet = new Set(seats);
+  for (const point of activityPoints) {
+    for (const spot of point.spots) {
+      const id = node(spot.x, spot.z);
+      activitySpots[spot.id] = id;
+      // Like a desk chair, a sofa or a dining chair is a destination, never a way through.
+      if (point.posture === "sit") seatSet.add(id);
+    }
+  }
   const transit = points.map((_, i) => !seatSet.has(i));
-  return { points, adj, seats, transit, spots, restSpots };
+  return { points, adj, seats, transit, spots, restSpots, activitySpots };
 }
 
 /** Shortest distances to `goal` and, for each node, the neighbour to step to on the way. */
