@@ -132,7 +132,7 @@ export const POSES: Record<PoseId, PoseSpec> = {
     standing: "idle",
     speed: 1,
     joints: (t) => ({
-      head: [s(t * 3) * 0.12, s(t * 2) * 0.35, 0],
+      head: [s(t * 1.2) * 0.1, s(t * 0.8) * 0.3, 0],
       chest: [-0.06, 0, 0],
     }),
   },
@@ -152,11 +152,11 @@ export const POSES: Record<PoseId, PoseSpec> = {
   wave: {
     seated: "sitTalk",
     standing: "idleTalk",
-    speed: 1,
+    speed: 0.5,
     joints: (t) => ({
-      head: [0, 0.1 + s(t * 1.2) * 0.1, 0.08],
+      head: [0, 0.1 + s(t * 0.6) * 0.08, 0.08],
       armR: [-0.35, 0, -1.3],
-      foreR: [0, 0, -1.2 + s(t * 2.2) * 0.22],
+      foreR: [0, 0, -1.2 + s(t * 1.2) * 0.18],
     }),
   },
   // Refused: shakes the head, arms folded back.
@@ -165,7 +165,7 @@ export const POSES: Record<PoseId, PoseSpec> = {
     standing: "idle",
     speed: 1,
     joints: (t) => ({
-      head: [0.08, s(t * 3.4) * 0.3, 0],
+      head: [0.08, s(t * 1.8) * 0.3, 0],
       chest: [0.05, 0, 0],
       ...arms(-0.3, -0.5, 0),
     }),
@@ -176,9 +176,9 @@ export const POSES: Record<PoseId, PoseSpec> = {
     standing: "idle",
     speed: 1,
     joints: (t) => ({
-      head: [0, s(t * 1.6) * 0.8, 0],
-      neck: [0, s(t * 1.6) * 0.2, 0],
-      chest: [0, s(t * 1.6) * 0.1, 0],
+      head: [0, s(t * 0.7) * 0.7, 0],
+      neck: [0, s(t * 0.7) * 0.2, 0],
+      chest: [0, s(t * 0.7) * 0.08, 0],
     }),
   },
   // Reasoning: hand at the chin, head tilted.
@@ -225,7 +225,7 @@ export const POSES: Record<PoseId, PoseSpec> = {
   sway: {
     seated: "sitTalk",
     standing: "idleTalk",
-    speed: 0.9,
+    speed: 0.5,
     joints: (t) => ({
       head: [0, s(t * 2 + 1) * 0.22, s(t * 2) * 0.1],
       chest: [0, 0, s(t * 2) * 0.04],
@@ -235,12 +235,12 @@ export const POSES: Record<PoseId, PoseSpec> = {
   cheer: {
     seated: "sitTalk",
     standing: "dance",
-    speed: 1,
+    speed: 0.6,
     joints: (t) => ({
-      head: [-0.2, s(t * 1.8) * 0.08, 0],
+      head: [-0.2, s(t * 1.0) * 0.08, 0],
       chest: [-0.12, 0, 0],
-      armL: [-2.6 + s(t * 2.2) * 0.1, 0, 0.55],
-      armR: [-2.6 - s(t * 2.2 + 0.6) * 0.1, 0, -0.55],
+      armL: [-2.6 + s(t * 1.2) * 0.1, 0, 0.55],
+      armR: [-2.6 - s(t * 1.2 + 0.6) * 0.1, 0, -0.55],
       foreL: [-0.25, 0, 0],
       foreR: [-0.25, 0, 0],
     }),
