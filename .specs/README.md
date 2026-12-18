@@ -52,6 +52,6 @@ Uma spec está pronta para implementação quando:
 - [`030-agents-office-people.md`](./030-agents-office-people.md) — Pessoas (homem ou mulher, estilo por agente, glTF gratuito) no lugar dos robôs do escritório 3D. Fatia 1 de 6 (rodada 2). `done`
 - [`031-agents-office-environment-quality.md`](./031-agents-office-environment-quality.md) — Ambiente do escritório 3D muito mais rico: mobiliário, materiais, zonas e iluminação. Fatia 2 de 6 (rodada 2). `done`
 - [`032-agents-office-prompt-panel.md`](./032-agents-office-prompt-panel.md) — Digitar o prompt e executar o agente pelo painel da cena, ao clicar nele. Fatia 3 de 6 (rodada 2). `done`
-- [`033-agents-open-in-3d-toggle.md`](./033-agents-open-in-3d-toggle.md) — Toggle "Abrir no 3D": ao enviar o prompt, vai ao escritório e executa lá. Fatia 4 de 6 (rodada 2). `approved`
+- [`033-agents-open-in-3d-toggle.md`](./033-agents-open-in-3d-toggle.md) — Toggle "Abrir no 3D": ao enviar o prompt, vai ao escritório e executa lá. Fatia 4 de 6 (rodada 2). `done`
 - [`034-agents-office-chain-walk.md`](./034-agents-office-chain-walk.md) — No encadeamento, a pessoa de origem caminha até a do destino. Fatia 5 de 6 (rodada 2). `approved`
 - [`035-agents-office-sleeping-zzz.md`](./035-agents-office-sleeping-zzz.md) — "Zzz" animados quando o agente dorme. Fatia 6 de 6 (rodada 2). `approved`

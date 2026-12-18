@@ -1,5 +1,5 @@
 import { Play, RotateCcw } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Markdown } from "@/components/ui/markdown";
 import { Button } from "@/components/ui/button";
 import { ElapsedTimer } from "@/components/ui/elapsed-timer";
@@ -59,7 +59,28 @@ function Turn({ turn }: { turn: ConversationTurn }) {
   );
 }
 
-export function AgentRunPanel({ agent }: { agent: Agent }) {
+/** Spec 033: the "Open in 3D" toggle, shown only where the page offers it. */
+export type OpenIn3d = {
+  enabled: boolean;
+  onChange: (on: boolean) => void;
+  /** No WebGL: the toggle explains and the run stays on the page. */
+  available: boolean;
+  /** Hands a fresh prompt to the office; false means it could not and the run stays here. */
+  onOpen: (input: string) => boolean;
+};
+
+/** A prompt handed over by the agent page, run once as soon as the panel opens. */
+export type AutoRun = { input: string; onStarted: () => void };
+
+export function AgentRunPanel({
+  agent,
+  openIn3d,
+  autoRun,
+}: {
+  agent: Agent;
+  openIn3d?: OpenIn3d;
+  autoRun?: AutoRun;
+}) {
   const [prompt, setPrompt] = useState("");
   const [inputError, setInputError] = useState<string | undefined>();
   // The conversation lives in the browser; each run sends the earlier turns.
@@ -76,9 +97,10 @@ export function AgentRunPanel({ agent }: { agent: Agent }) {
   // The reply box appears only when the agent asked something (or the user opted in).
   const replying = turns.length > 0 && (forceReply || needsReply(lastAnswer));
 
-  function submit() {
+  function submit(override?: string) {
     if (mutation.isPending || !active || pending) return;
-    if (!prompt.trim()) {
+    const text = override ?? prompt;
+    if (!text.trim()) {
       setInputError(
         replying
           ? "Enter your reply to the agent."
@@ -87,7 +109,11 @@ export function AgentRunPanel({ agent }: { agent: Agent }) {
       return;
     }
     setInputError(undefined);
-    const input = prompt;
+    // A fresh prompt goes to the 3D office when the toggle is on and the scene works.
+    if (override === undefined && !replying && openIn3d?.enabled) {
+      if (openIn3d.available && openIn3d.onOpen(text)) return;
+    }
+    const input = text;
     // Without a pending question, a new prompt starts a fresh conversation.
     const continuing = replying;
     const history = continuing ? turns.slice(-MAX_HISTORY_TURNS) : [];
@@ -114,6 +140,19 @@ export function AgentRunPanel({ agent }: { agent: Agent }) {
       },
     );
   }
+
+  // Runs the prompt handed over by the agent page, exactly once (a ref survives the
+  // development double-effect; the caller clears its copy in onStarted).
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoRun || autoStarted.current) return;
+    autoStarted.current = true;
+    autoRun.onStarted();
+    // An inactive agent starts nothing; the panel already says why (the hint below).
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- starting the handed-over run once is the point of this effect
+    if (active) submit(autoRun.input);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per hand-off
+  }, [autoRun]);
 
   function answered(
     input: string,
@@ -222,6 +261,28 @@ export function AgentRunPanel({ agent }: { agent: Agent }) {
         onChange={(event) => setPrompt(event.target.value)}
       />
       <FieldError id={`${fieldId}-error`}>{inputError}</FieldError>
+      {openIn3d ? (
+        <div className="space-y-1">
+          <label className="flex w-fit items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={openIn3d.enabled}
+              onChange={(event) => openIn3d.onChange(event.target.checked)}
+              aria-describedby={`${fieldId}-3d`}
+              className="size-4 accent-[var(--color-accent)]"
+            />
+            Open in 3D
+          </label>
+          <Hint id={`${fieldId}-3d`}>
+            {!openIn3d.available
+              ? openIn3d.enabled
+                ? "3D is not available in this browser, so the run stays on this page."
+                : "3D is not available in this browser."
+              : "On send, go to the 3D office and run it there."}
+          </Hint>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button
           type="submit"
