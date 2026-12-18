@@ -35,12 +35,16 @@ describe("appearanceOf", () => {
     expect(appearanceOf(run("iterating"), "active").active).toBe(true);
   });
 
-  it("sleeps whenever nothing is running, active or not", () => {
-    expect(appearanceOf(null, "active").key).toBe("asleep");
+  it("is idle, not asleep, when an active agent has nothing running (spec 037)", () => {
+    expect(appearanceOf(null, "active").key).toBe("idle");
+    expect(appearanceOf(null, "active").active).toBe(false);
+  });
+
+  it("sleeps when a deactivated agent has nothing running", () => {
     expect(appearanceOf(null, "inactive").key).toBe("asleep");
   });
 
-  it("sleeps after a run ends instead of keeping its final state", () => {
+  it("goes idle after a run ends instead of keeping its final state", () => {
     for (const state of [
       "achieved",
       "exhausted",
@@ -48,7 +52,7 @@ describe("appearanceOf", () => {
       "rejected",
       "blocked",
     ] as const) {
-      expect(appearanceOf(run(state, 1000), "active").key).toBe("asleep");
+      expect(appearanceOf(run(state, 1000), "active").key).toBe("idle");
     }
   });
 

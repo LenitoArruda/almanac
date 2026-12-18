@@ -308,3 +308,56 @@ describe("PersonRig with the files", () => {
     rig.dispose();
   });
 });
+
+describe("PersonRig on the idle routine (spec 037)", () => {
+  it("is asleep only at rest at the desk: napping on the routine or deactivated, never while walking", () => {
+    const assets = readyAssets();
+    const rig = new PersonRig(model("p", "idle", "female"), kit(assets));
+    for (let i = 0; i < 20; i++) rig.update(0.05, i * 0.05);
+    expect(rig.isAsleep).toBe(false); // idle, doing nothing in particular
+    rig.activity = "nap";
+    expect(rig.isAsleep).toBe(true);
+    rig.moving = true;
+    expect(rig.isAsleep).toBe(false);
+    rig.moving = false;
+    rig.activity = "none";
+    rig.apply(model("p", "asleep", "female"));
+    expect(rig.isAsleep).toBe(true); // a deactivated agent
+    rig.dispose();
+  });
+
+  it("holds food or a cup in the hand while eating, and puts it down when the activity ends", () => {
+    const assets = readyAssets();
+    const rig = new PersonRig(model("p", "idle", "female"), kit(assets));
+    const visible = () =>
+      rig.root.children.filter(
+        (c) => c.type === "Mesh" && c.visible && c !== rig.pickMesh,
+      ).length;
+    for (let i = 0; i < 40; i++) rig.update(0.05, i * 0.05);
+    const before = visible();
+    rig.posture = "sit";
+    rig.activity = "eat";
+    rig.holding = "food";
+    for (let i = 0; i < 40; i++) rig.update(0.05, 2 + i * 0.05);
+    expect(visible()).toBe(before + 1);
+    rig.holding = "cup";
+    rig.update(0.05, 5);
+    expect(visible()).toBe(before + 1);
+    rig.activity = "none";
+    rig.holding = "none";
+    rig.posture = "auto";
+    rig.update(0.05, 6);
+    expect(visible()).toBe(before);
+    rig.dispose();
+  });
+
+  it("keeps the low level's every-other-frame animation working while eating", () => {
+    const assets = readyAssets();
+    const rig = new PersonRig(model("p", "idle", "male"), kit(assets, 1));
+    rig.activity = "eat";
+    rig.holding = "food";
+    for (let i = 0; i < 60; i++) rig.update(0.016, i * 0.016);
+    expect(rig.isDressed).toBe(true);
+    rig.dispose();
+  });
+});

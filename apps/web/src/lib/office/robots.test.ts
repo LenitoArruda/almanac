@@ -46,7 +46,7 @@ describe("buildRobots", () => {
     expect(new Set(robots.map((r) => r.id)).size).toBe(30);
   });
 
-  it("maps a run in progress to its look and everything else to sleeping", () => {
+  it("maps a run in progress to its look, idle agents to idle and deactivated ones to sleeping", () => {
     const robots = buildRobots([
       row("a", {}, run({ state: "acting" })),
       row("b"),
@@ -55,9 +55,9 @@ describe("buildRobots", () => {
     ]);
     expect(robots.map((r) => r.appearance.key)).toEqual([
       "acting",
+      "idle",
       "asleep",
-      "asleep",
-      "asleep",
+      "idle",
     ]);
   });
 });
@@ -83,13 +83,18 @@ describe("diffRobots", () => {
     ]);
     const diff = diffRobots(before, next);
     expect(diff.changed.map((r) => r.id)).toEqual(["a", "b"]);
-    // An agent with nothing running sleeps whether it is active or not, so
-    // deactivating it does not change how it looks.
+    // With nothing running, an active agent is idle and a deactivated one
+    // sleeps (spec 037), so deactivating (or reactivating) changes its look.
     const deactivated = diffRobots(
       before,
       buildRobots([row("a", { status: "inactive" }), row("b")]),
     );
-    expect(deactivated.changed).toEqual([]);
+    expect(deactivated.changed.map((r) => r.id)).toEqual(["a"]);
+    const reactivated = diffRobots(
+      byId(buildRobots([row("a", { status: "inactive" }), row("b")])),
+      buildRobots([row("a"), row("b")]),
+    );
+    expect(reactivated.changed.map((r) => r.id)).toEqual(["a"]);
   });
 });
 

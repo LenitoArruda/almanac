@@ -287,12 +287,117 @@ export const POSES: Record<PoseId, PoseSpec> = {
   },
 };
 
+/** A pose of the idle routine (spec 037), on top of the ones of the states. */
+export type ActivityPoseId = "nap" | "eat" | "sip";
+export type PoseKey = PoseId | ActivityPoseId;
+
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+const smooth = (x: number) => {
+  const c = clamp01(x);
+  return c * c * (3 - 2 * c);
+};
+
+/**
+ * One round of a hand that goes to the mouth and comes back: 0 at rest, 1 at the
+ * mouth, as a function of the time alone (so the speed never depends on the frame
+ * rate). Each leg is a smooth ease, and the hand rests in between, like a person
+ * eating without hurry. Fractions are of `period`.
+ */
+export type MouthCycle = {
+  period: number;
+  riseFrom: number;
+  riseTo: number;
+  fallFrom: number;
+  fallTo: number;
+};
+
+/** A bite every 9 s: 2.2 s up, 1.8 s at the mouth, 2.2 s down, the rest at the plate. */
+export const EAT_CYCLE: MouthCycle = {
+  period: 9,
+  riseFrom: 0.3,
+  riseTo: 0.545,
+  fallFrom: 0.745,
+  fallTo: 0.99,
+};
+
+/** A sip every 10 s: 2.1 s up, 1.6 s with the cup at the lips, 2.1 s down. */
+export const SIP_CYCLE: MouthCycle = {
+  period: 10,
+  riseFrom: 0.35,
+  riseTo: 0.56,
+  fallFrom: 0.72,
+  fallTo: 0.93,
+};
+
+export function handToMouth(t: number, cycle: MouthCycle): number {
+  const u = (((t / cycle.period) % 1) + 1) % 1;
+  return (
+    smooth((u - cycle.riseFrom) / (cycle.riseTo - cycle.riseFrom)) -
+    smooth((u - cycle.fallFrom) / (cycle.fallTo - cycle.fallFrom))
+  );
+}
+
+/**
+ * Eating seated at the table (spec 037): leaning a little over the plate, the
+ * left hand resting, the right forearm going slowly up to the mouth and back.
+ */
+const EAT: PoseSpec = {
+  seated: "sit",
+  standing: "idle",
+  speed: 0.6,
+  joints: (t) => {
+    const lift = handToMouth(t, EAT_CYCLE);
+    return {
+      spine: [0.05, 0, 0],
+      chest: [0.08, 0, 0],
+      head: [
+        0.14 - 0.1 * lift + s(t * 2.2) * 0.012 * lift,
+        s(t * 0.35) * 0.05,
+        0,
+      ],
+      armL: [-0.4, 0, 0.1],
+      foreL: [-0.55, 0, 0],
+      armR: [-0.45 - 0.55 * lift, 0, -(0.1 - 0.1 * lift)],
+      foreR: [-0.6 - 1.5 * lift + s(t * 0.7) * 0.02 * (1 - lift), 0, 0],
+    };
+  },
+};
+
+/** Drinking standing at the counter: the cup at the chest, slowly up to the lips with the head tipped back. */
+const SIP: PoseSpec = {
+  seated: "sit",
+  standing: "idle",
+  speed: 0.6,
+  joints: (t) => {
+    const lift = handToMouth(t, SIP_CYCLE);
+    return {
+      head: [0.02 - 0.16 * lift, s(t * 0.3) * 0.08 * (1 - lift), 0],
+      armL: [-0.15, 0, 0.12],
+      foreL: [-0.25, 0, 0],
+      armR: [-0.4 - 0.55 * lift, 0, -0.12],
+      foreR: [-1.0 - 1.1 * lift, 0, 0],
+    };
+  },
+};
+
+/** The poses of the routine: napping is the sleeping pose of the states, at the desk. */
+export const ACTIVITY_POSES: Record<ActivityPoseId, PoseSpec> = {
+  nap: POSES.sleep,
+  eat: EAT,
+  sip: SIP,
+};
+
+export const poseSpecOf = (pose: PoseKey): PoseSpec =>
+  pose in ACTIVITY_POSES
+    ? ACTIVITY_POSES[pose as ActivityPoseId]
+    : POSES[pose as PoseId];
+
 /** The clip a pose plays where the person is, when standing still. */
 export function clipFor(
-  pose: PoseId,
+  pose: PoseKey,
   place: { seated: boolean },
 ): { clip: ClipId; speed: number } {
-  const spec = POSES[pose];
+  const spec = poseSpecOf(pose);
   return {
     clip: place.seated ? spec.seated : spec.standing,
     speed: spec.speed,
