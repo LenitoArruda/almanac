@@ -214,6 +214,50 @@ export class Matches {
   }
 }
 
+/** The ball of a rally flies clear of the net: height of the net over the table, plus a margin and the ball's radius. */
+export const NET_TOP = 0.91;
+export const NET_CLEAR = 0.08;
+
+/**
+ * Where the ball crosses the net, as a fraction `s` of its flight from one paddle to
+ * the other (the flight is a straight line over the table, the net at its middle).
+ * Kept away from the ends so a strange pair of hands cannot make a ball that
+ * bounces at the player's feet.
+ */
+export function netFraction(fromZ: number, toZ: number, netZ: number): number {
+  if (Math.abs(toZ - fromZ) < 1e-3) return 0.5;
+  return Math.min(0.75, Math.max(0.25, (netZ - fromZ) / (toZ - fromZ)));
+}
+
+/** The fraction of the flight where the ball bounces: on the receiver's half, after the net. */
+export const bounceFraction = (sNet: number) => sNet + 0.55 * (1 - sNet);
+
+/**
+ * Height of the ball at fraction `s` of a flight from a paddle at `h0` to a paddle at
+ * `h1`: an arc from the first paddle over the net (never lower than `NET_TOP + NET_CLEAR`
+ * where it crosses), down to one bounce on the receiver's half of the table, then up
+ * to the second paddle. A pure function of `s`, so it does not depend on the frame rate.
+ */
+export function rallyBallHeight(
+  s: number,
+  sNet: number,
+  h0: number,
+  h1: number,
+  floor: number,
+): number {
+  const hn = NET_TOP + NET_CLEAR;
+  const sb = bounceFraction(sNet);
+  if (s >= sb) {
+    const u = (s - sb) / (1 - sb);
+    return floor + Math.max(0, h1 - floor) * u * u;
+  }
+  // The parabola through the paddle, the point over the net and the bounce.
+  const l0 = ((s - sNet) * (s - sb)) / ((0 - sNet) * (0 - sb));
+  const l1 = (s * (s - sb)) / (sNet * (sNet - sb));
+  const l2 = (s * (s - sNet)) / (sb * (sb - sNet));
+  return Math.max(floor, h0 * l0 + hn * l1 + floor * l2);
+}
+
 /** One full round of the rally: each player hits once per period, the second half a period later. */
 export const PINGPONG_PERIOD = 2.2;
 /** A turn at the pool table takes half of this; the other player's turn is the other half. */

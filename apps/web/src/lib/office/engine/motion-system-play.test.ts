@@ -212,11 +212,18 @@ describe("the games of the idle routine (spec 038)", () => {
         ).toBeUndefined();
         taken.set(key, id);
       }
+      const perPoint = new Set<string>();
       for (const match of o.motion.matches.all()) {
         expect(match.players.length).toBeLessThanOrEqual(
           GAMES[match.game].maxPlayers,
         );
         expect(match.players.length).toBeGreaterThan(0);
+        // One match per table: two games never share a cue, a pad or a ball.
+        expect(
+          perPoint.has(match.pointId),
+          `two matches at ${match.pointId}`,
+        ).toBe(false);
+        perPoint.add(match.pointId);
       }
     }
   });

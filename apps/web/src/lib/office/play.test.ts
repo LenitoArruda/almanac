@@ -3,7 +3,12 @@ import {
   GAMES,
   GAME_IDS,
   Matches,
+  NET_CLEAR,
+  NET_TOP,
   PAIR_CHANCE,
+  bounceFraction,
+  netFraction,
+  rallyBallHeight,
   pickGame,
   pickPartner,
   playClock,
@@ -174,5 +179,46 @@ describe("the clock of a game", () => {
       POOL_PERIOD / 2,
     );
     expect(playClock("console", 0, 3)).toBe(3);
+  });
+});
+
+describe("the flight of the ping-pong ball (CA4)", () => {
+  const floor = 0.782;
+
+  it("clears the net, bounces once on the receiver's half and arrives at the paddle", () => {
+    for (const [h0, h1] of [
+      [0.9, 1.0],
+      [1.1, 0.95],
+      [0.82, 1.05],
+    ] as const) {
+      const sNet = 0.5;
+      expect(rallyBallHeight(0, sNet, h0, h1, floor)).toBeCloseTo(h0);
+      expect(rallyBallHeight(1, sNet, h0, h1, floor)).toBeCloseTo(h1);
+      // Over the net: above its top with a margin, never through it.
+      expect(rallyBallHeight(sNet, sNet, h0, h1, floor)).toBeGreaterThanOrEqual(
+        NET_TOP + NET_CLEAR - 1e-9,
+      );
+      // The bounce is after the net, on the table.
+      const sb = bounceFraction(sNet);
+      expect(sb).toBeGreaterThan(sNet);
+      expect(sb).toBeLessThan(1);
+      expect(rallyBallHeight(sb, sNet, h0, h1, floor)).toBeCloseTo(floor);
+      // Never under the table top, and no jump between two close instants.
+      let before = rallyBallHeight(0, sNet, h0, h1, floor);
+      for (let s = 0.005; s <= 1; s += 0.005) {
+        const y = rallyBallHeight(s, sNet, h0, h1, floor);
+        expect(y).toBeGreaterThanOrEqual(floor - 1e-9);
+        expect(Math.abs(y - before)).toBeLessThan(0.1);
+        before = y;
+      }
+    }
+  });
+
+  it("finds the net where the flight crosses it, and keeps it away from the ends", () => {
+    expect(netFraction(10, 16, 13)).toBeCloseTo(0.5);
+    expect(netFraction(16, 10, 13)).toBeCloseTo(0.5);
+    expect(netFraction(10, 16, 11)).toBe(0.25);
+    expect(netFraction(10, 16, 15.5)).toBe(0.75);
+    expect(netFraction(5, 5, 5)).toBe(0.5);
   });
 });

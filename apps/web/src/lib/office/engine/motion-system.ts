@@ -567,6 +567,17 @@ export class MotionSystem {
     return point ? freeSpots(this.occupancy, point) : 0;
   }
 
+  /**
+   * Free places for a new match: a table that already hosts a match is taken (one match
+   * per table, so two games never fight over the same cue, pad or ball), even if a
+   * place is left on the sofa.
+   */
+  private freeForMatch(layout: OfficeLayout, pointId: string): number {
+    for (const match of this.matches.all())
+      if (match.pointId === pointId) return 0;
+    return this.freeAt(layout, pointId);
+  }
+
   /** An idle agent that can be called to a game: on the routine, no chain trip, in no match. */
   private canBeInvited(id: string, mover: Mover): boolean {
     return (
@@ -591,7 +602,7 @@ export class MotionSystem {
     const play =
       playableGames({
         partner,
-        free: (pointId) => this.freeAt(layout, pointId),
+        free: (pointId) => this.freeForMatch(layout, pointId),
       }).length > 0;
     return MENUS[(this.canEat(layout) ? 1 : 0) + (play ? 2 : 0)] ?? MENUS[0]!;
   }
@@ -615,7 +626,7 @@ export class MotionSystem {
     }
     const pick = pickGame(routine.rng, {
       partner: candidates.length > 0 && walking + 1 < MAX_ROUTINE_WALKERS,
-      free: (pointId) => this.freeAt(layout, pointId),
+      free: (pointId) => this.freeForMatch(layout, pointId),
     });
     const point = pick
       ? pointById(layout.activities, GAMES[pick.game].pointId)

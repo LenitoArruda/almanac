@@ -14,6 +14,8 @@ import {
   GAME_PERIOD,
   PINGPONG_PERIOD,
   STATIC_CLOCK,
+  netFraction,
+  rallyBallHeight,
   playClock,
   type Match,
 } from "../play";
@@ -45,13 +47,17 @@ const CLOTH_FOOS = 0.865;
 /** The paddle is drawn this late after the nominal contact: the pose of the arm eases a little behind the clock. */
 const HIT_LAG = 0.1;
 const POOL_BALL_R = 0.026;
+/** The sliding bars under the hands are stubs: the players stand 1.7 m apart, so each reaches the middle at most. */
+const ROD_STUB = 0.5;
 const CUE_LENGTH = 1.45;
+/** How far the white ball rolls after a shot: the table is only a metre wide across the player. */
+const POOL_ROLL = 0.5;
 /** Where the grip is along the cue, measured from the tip. */
 const CUE_GRIP = 1.05;
 
 const up = new Vector3(0, 1, 0);
 
-type Captured = { turn: number; at: Vector3; dir: Vector3 };
+type Captured = { turn: number; at: Vector3; dir: Vector3; u0: number };
 
 export class PlayProps {
   readonly group = new Group();
@@ -147,7 +153,7 @@ export class PlayProps {
     }
 
     // The foosball rods under the hands (two per player): a bar along z with a black grip at its end.
-    const rodGeo = geo(new CylinderGeometry(0.012, 0.012, 1.12, 8));
+    const rodGeo = geo(new CylinderGeometry(0.012, 0.012, ROD_STUB, 8));
     rodGeo.rotateX(Math.PI / 2);
     const gripGeo = geo(new CylinderGeometry(0.03, 0.03, 0.1, 10));
     gripGeo.rotateX(Math.PI / 2);
@@ -157,7 +163,7 @@ export class PlayProps {
       const rod = new Group();
       part(rodGeo, metal, rod);
       const end = new Mesh(gripGeo, grip);
-      end.position.z = -0.56;
+      end.position.z = -ROD_STUB / 2;
       end.castShadow = false;
       rod.add(end);
       rod.visible = false;
@@ -293,13 +299,17 @@ export class PlayProps {
     if (!hitter || !receiver) return;
     // From where the paddle met the ball to where the other paddle is now, with one bounce on the table in between.
     this.hand(receiver, "R", this.b);
-    const bounce = 0.5;
     const x = hit.from.x + (this.b.x - hit.from.x) * s;
     const z = hit.from.z + (this.b.z - hit.from.z) * s;
-    const floor = TABLE_TOP + BALL_R;
-    const fall = s < bounce ? 1 - s / bounce : (s - bounce) / (1 - bounce);
-    const top = s < bounce ? hit.from.y : this.b.y;
-    const y = floor + Math.max(0, top - floor) * fall * fall;
+    // The net is at the middle of the table: the ball clears it, bounces on the other half, then goes up to the paddle.
+    const sNet = netFraction(hit.from.z, this.b.z, table.z);
+    const y = rallyBallHeight(
+      s,
+      sNet,
+      hit.from.y,
+      this.b.y,
+      TABLE_TOP + BALL_R,
+    );
     this.pingBall.position.set(x, y, z);
   }
 
@@ -324,11 +334,15 @@ export class PlayProps {
         const rod = this.rods[n++];
         if (!rod) continue;
         this.hand(rig, side, this.a);
-        // The grip is in the hand; the bar runs on across the table.
+        // The grip is in the hand; the bar runs on towards the middle of the table, and no further than it.
         const toward = table.z >= this.a.z ? 1 : -1;
         rod.visible = true;
         rod.rotation.y = toward > 0 ? 0 : Math.PI;
-        rod.position.set(this.a.x, this.a.y, this.a.z + toward * 0.56);
+        rod.position.set(
+          this.a.x,
+          this.a.y,
+          this.a.z + (toward * ROD_STUB) / 2,
+        );
       }
     }
   }
@@ -362,28 +376,31 @@ export class PlayProps {
       cue.position.copy(this.b).addScaledVector(this.c, -CUE_GRIP);
       cue.quaternion.setFromUnitVectors(up, this.c);
       if (reduced || role !== shooter) continue;
-      this.shot(match.id, turn, u, cue, this.c);
+      this.shot(match.id, turn, u, cue, this.c, table);
     }
     if (reduced) return;
     const u = t - turn * POOL_TURN;
     const shot = this.shots.get(match.id);
-    if (!shot || shot.turn !== turn || u < TURN.practiceFrom) {
-      // Before the cue is ready the ball lies where it was left, then shrinks away at the end of a turn.
-      // The ball comes back to its place at the start of a turn and goes at the end of one.
+    const shooterHere = match.players.some(
+      (who) => this.matches.roleOf(who) === shooter,
+    );
+    if (!shooterHere) {
+      // Nobody shoots this turn (practice alone): the ball lies at its place, coming back at the start of the turn.
       this.poolBall.scale.setScalar(
-        u > POOL_TURN - 0.6
-          ? Math.max(0.001, (POOL_TURN - u) / 0.6)
-          : turn > 0 && u < 0.5
-            ? Math.max(0.001, u / 0.5)
-            : 1,
+        turn > 0 && u < 0.5 ? Math.max(0.001, u / 0.5) : 1,
       );
+      return;
+    }
+    if (!shot || shot.turn !== turn) {
+      // The player has not placed the ball yet: it appears at the tip of the cue once it is aimed.
+      this.poolBall.scale.setScalar(0.001);
       return;
     }
     const roll = u - (TURN.shotTo - 0.12);
     const d =
       roll <= 0
         ? 0
-        : 0.8 *
+        : POOL_ROLL *
           (1 - (1 - Math.min(1, roll / 1.6)) * (1 - Math.min(1, roll / 1.6)));
     this.poolBall.position.copy(shot.at).addScaledVector(shot.dir, d);
     this.poolBall.position.x = Math.max(
@@ -395,7 +412,7 @@ export class PlayProps {
       Math.min(table.z + 0.47, this.poolBall.position.z),
     );
     this.poolBall.position.y = CLOTH_POOL;
-    const grow = Math.min(1, (u - TURN.practiceFrom) / 0.4);
+    const grow = Math.min(1, (u - shot.u0) / 0.4);
     const shrink =
       u > POOL_TURN - 0.6 ? Math.max(0.001, (POOL_TURN - u) / 0.6) : 1;
     this.poolBall.scale.setScalar(Math.max(0.001, Math.min(grow, shrink)));
@@ -408,17 +425,21 @@ export class PlayProps {
     u: number,
     cue: Group,
     dir: Vector3,
+    table: Table,
   ): void {
     const have = this.shots.get(id);
     if (have && have.turn === turn) return;
     if (u < TURN.practiceFrom + 0.3 || u > TURN.practiceFrom + 1) return;
-    // The tip of the cue, brought to the cloth; the ball rolls the way the cue points (away from the butt).
+    // The ball lies just ahead of the cue tip, on the cloth (not on the rail the player leans over), and rolls the way the cue points.
     const at = cue.position.clone();
     const ahead = new Vector3(-dir.x, 0, -dir.z);
     if (ahead.lengthSq() < 1e-4) ahead.set(0, 0, 1);
     ahead.normalize();
+    at.addScaledVector(ahead, 0.12);
+    at.x = Math.max(table.x - 0.9, Math.min(table.x + 0.9, at.x));
+    at.z = Math.max(table.z - 0.35, Math.min(table.z + 0.35, at.z));
     at.y = CLOTH_POOL;
-    this.shots.set(id, { turn, at, dir: ahead });
+    this.shots.set(id, { turn, at, dir: ahead, u0: u });
   }
 
   // ---- video game ----------------------------------------------------------------------
