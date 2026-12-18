@@ -1,6 +1,24 @@
 import type { Camera } from "three";
+import {
+  claimSpot,
+  freeSpots,
+  pointById,
+  releaseSpots,
+  type ActivitySpot,
+  type Occupancy,
+} from "../activities";
 import type { OfficeLayout } from "../layout";
 import type { MotionIntent } from "../motion";
+import {
+  EAT_SPOTS,
+  MAX_ROUTINE_WALKERS,
+  START_DELAY_MAX_S,
+  pickEatSpot,
+  startRoutine,
+  stepRoutine,
+  type Routine,
+  type RoutineActivity,
+} from "../routine";
 import {
   REDUCED_EMPHASIS_SECONDS,
   MAX_ACTIVE_TRIPS,
@@ -47,7 +65,14 @@ type Mover = {
   speed: number;
   /** The errand just ended: the walk home is brisk too. */
   hurry: boolean;
+  /** The idle routine (spec 037), while the agent is idle; `null` when it works or is deactivated. */
+  routine: Routine | null;
+  /** The place of the kitchen the routine reserved for eating, with what is held there. */
+  place: { spot: ActivitySpot; holds: "food" | "cup" } | null;
 };
+
+const NAP_ONLY: readonly RoutineActivity[] = ["nap"];
+const NAP_OR_EAT: readonly RoutineActivity[] = ["nap", "eat"];
 
 const SHARED = ["tools", "manager"] as const;
 
@@ -68,6 +93,8 @@ export class MotionSystem {
     tools: new Map(),
     manager: new Map(),
   };
+  /** Who holds which place of the kitchen and the game room (spec 036), for the routine (spec 037). */
+  private occupancy: Occupancy = new Map();
   private reduced = false;
   private dirty = true;
   private clock = 0;
@@ -89,7 +116,12 @@ export class MotionSystem {
     this.graph = buildGraph(layout);
     // The office was rebuilt: spots changed, and every robot is off the old network.
     this.spots = { tools: new Map(), manager: new Map() };
+    // The places of the activities changed too: every routine starts over from where its agent is.
+    this.occupancy = new Map();
     for (const mover of this.movers.values()) {
+      mover.routine = null;
+      mover.place = null;
+      this.clearActivity(mover.rig);
       const w = mover.walker;
       mover.walker = walkerFree(w.x, w.z, w.heading);
       mover.goal = -1;
@@ -133,6 +165,14 @@ export class MotionSystem {
       if (reduced) this.snapToDesk(id, mover);
     }
     if (reduced) this.trips.clear();
+    else {
+      // Nobody leaves all at once when the routine picks up again.
+      for (const mover of this.movers.values()) {
+        const routine = mover.routine;
+        if (routine && routine.phase !== "going")
+          routine.until = this.clock + routine.rng() * START_DELAY_MAX_S;
+      }
+    }
     this.dirty = true;
   }
 
@@ -147,6 +187,8 @@ export class MotionSystem {
     }
     this.trips.forget(id);
     this.emphasis.delete(id);
+    if (mover) this.clearActivity(mover.rig);
+    releaseSpots(this.occupancy, id);
     this.movers.delete(id);
     for (const kind of SHARED) this.spots[kind].delete(id);
     this.bubbles.remove(id);
@@ -159,12 +201,16 @@ export class MotionSystem {
     this.clock = time;
     this.sync(time);
     this.settle(time);
+    this.runRoutines(graph, layout, time);
     this.runErrands(graph, time);
     if (this.dirty) this.plan(graph, layout);
     for (const mover of this.movers.values()) {
       const w = mover.walker;
       if (this.reduced) {
+        // No walking: the person simply appears where its activity is (spec 037, CA7).
         mover.rig.moving = false;
+        this.placeAtGoal(graph, mover);
+        mover.rig.heading = this.restHeading(mover, layout);
         continue;
       }
       const moved = advance(graph, w, mover.speed * dt);
@@ -203,8 +249,12 @@ export class MotionSystem {
       const known = this.movers.get(id);
       if (known?.rig === rig) continue;
       if (known) {
-        // The rig was rebuilt (quality change): the robot stays where it was.
+        // The rig was rebuilt (quality change): the robot stays where it was, doing what it did.
+        const old = known.rig;
         known.rig = rig;
+        rig.activity = old.activity;
+        rig.holding = old.holding;
+        rig.posture = old.posture;
         rig.steered = true;
         rig.reduced = this.reduced;
         rig.heading = known.walker.heading;
@@ -230,6 +280,8 @@ export class MotionSystem {
         errand: null,
         speed: WALK_SPEED,
         hurry: false,
+        routine: null,
+        place: null,
       });
       this.bubbles.set(id, this.intents.get(id)?.bubble ?? null);
       this.dirty = true;
@@ -281,7 +333,9 @@ export class MotionSystem {
       let goal: number | undefined;
       mover.spot = null;
       if (mover.errand) goal = mover.errand.plan.stop;
-      else if (mover.station !== "desk") {
+      else if (mover.station === "desk")
+        goal = this.routineGoal(graph, id, mover);
+      else {
         const spot = this.spots[mover.station].get(id);
         if (spot !== undefined) {
           mover.spot = spot;
@@ -320,6 +374,145 @@ export class MotionSystem {
     mover.spot = null;
     mover.errand = null;
     mover.rig.gesture = "none";
+  }
+
+  /** Reduced motion: the person is put at its goal without walking there. */
+  private placeAtGoal(graph: RouteGraph, mover: Mover): void {
+    const w = mover.walker;
+    const p = graph.points[mover.goal];
+    if (!p || (w.at === mover.goal && w.route.length === 0)) return;
+    mover.walker = walkerAt(graph, mover.goal, w.heading);
+    mover.rig.root.position.set(p.x, 0, p.z);
+  }
+
+  // ---- the idle routine (spec 037) ------------------------------------------
+
+  private clearActivity(rig: PersonRig): void {
+    rig.activity = "none";
+    rig.holding = "none";
+    rig.posture = "auto";
+  }
+
+  /** The routine ends (a run arrived, the agent was deactivated): the place and what is held are given up. */
+  private endRoutine(id: string, mover: Mover): void {
+    mover.routine = null;
+    mover.place = null;
+    releaseSpots(this.occupancy, id);
+    this.clearActivity(mover.rig);
+    this.dirty = true;
+  }
+
+  /** The node of the activity being done or walked to: the kitchen place for eating, the own seat for napping. */
+  private routineGoal(
+    graph: RouteGraph,
+    id: string,
+    mover: Mover,
+  ): number | undefined {
+    const routine = mover.routine;
+    if (!routine || routine.phase === "choose" || !routine.activity)
+      return undefined;
+    if (routine.activity === "eat" && mover.place)
+      return graph.activitySpots[mover.place.spot.id];
+    const slot = this.deskSeat(id);
+    return slot === undefined ? undefined : graph.seats[slot];
+  }
+
+  /** Whether some place of the kitchen is free for a meal. */
+  private canEat(layout: OfficeLayout): boolean {
+    return EAT_SPOTS.some((s) => {
+      const point = pointById(layout.activities, s.pointId);
+      return point !== undefined && freeSpots(this.occupancy, point) > 0;
+    });
+  }
+
+  /**
+   * Runs the routine of every idle agent: starts it, ends it when a run comes (it
+   * goes back to its post as in spec 028), reserves the place of what it picked and
+   * puts the person in the pose when it arrives.
+   */
+  private runRoutines(
+    graph: RouteGraph,
+    layout: OfficeLayout,
+    time: number,
+  ): void {
+    let walking = 0;
+    for (const m of this.movers.values())
+      if (m.routine?.phase === "going") walking += 1;
+    for (const [id, mover] of this.movers) {
+      if (this.intents.get(id)?.activity !== "rotate") {
+        if (mover.routine) this.endRoutine(id, mover);
+        continue;
+      }
+      const routine = (mover.routine ??= startRoutine(id, time));
+      if (mover.errand) {
+        // A chain trip comes first: it stands up and walks, then goes back to what it did.
+        if (routine.phase === "doing") {
+          routine.phase = "going";
+          this.clearActivity(mover.rig);
+        }
+        continue;
+      }
+      const goal = this.routineGoal(graph, id, mover);
+      const w = mover.walker;
+      const arrived =
+        routine.phase === "going" &&
+        goal !== undefined &&
+        w.route.length === 0 &&
+        w.at === goal;
+      const event = stepRoutine(routine, {
+        now: time,
+        arrived,
+        available: this.canEat(layout) ? NAP_OR_EAT : NAP_ONLY,
+        canWalk: walking < MAX_ROUTINE_WALKERS,
+        frozen: this.reduced,
+      });
+      if (event === "chosen") {
+        walking += 1;
+        this.startActivity(id, mover, layout, routine);
+      } else if (event === "arrived") {
+        walking -= 1;
+        this.arriveAtActivity(mover, routine);
+      }
+    }
+  }
+
+  /** The routine picked something new: stand up, give the old place back and reserve the new one. */
+  private startActivity(
+    id: string,
+    mover: Mover,
+    layout: OfficeLayout,
+    routine: Routine,
+  ): void {
+    releaseSpots(this.occupancy, id);
+    mover.place = null;
+    this.clearActivity(mover.rig);
+    if (routine.activity === "eat") {
+      const eat = pickEatSpot(routine.rng, (pointId) => {
+        const point = pointById(layout.activities, pointId);
+        return point ? freeSpots(this.occupancy, point) : 0;
+      });
+      const point = eat ? pointById(layout.activities, eat.pointId) : undefined;
+      const spot = eat && point ? claimSpot(this.occupancy, point, id) : null;
+      if (eat && spot) mover.place = { spot, holds: eat.holds };
+      // Taken between the check and now: it naps instead (it is always possible).
+      else routine.activity = "nap";
+    }
+    this.dirty = true;
+  }
+
+  /** The person got where its activity is: sits or stands there, and picks up what it holds. */
+  private arriveAtActivity(mover: Mover, routine: Routine): void {
+    const rig = mover.rig;
+    if (routine.activity === "nap") {
+      rig.posture = "auto";
+      rig.activity = "nap";
+      rig.holding = "none";
+    } else if (routine.activity === "eat" && mover.place) {
+      const sits = mover.place.spot.posture === "sit";
+      rig.posture = sits ? "sit" : "stand";
+      rig.activity = sits ? "eat" : "sip";
+      rig.holding = mover.place.holds;
+    }
   }
 
   /** Walks the chain trips (spec 034): starts the waiting ones, steps the running ones. */
@@ -397,7 +590,10 @@ export class MotionSystem {
 
   /** The way a robot faces when it stands still: towards its desk, or the station's furniture. */
   private restHeading(mover: Mover, layout: OfficeLayout): number {
-    if (mover.station === "desk") return 0;
+    if (mover.station === "desk") {
+      const place = mover.routine?.phase === "doing" ? mover.place : null;
+      return place ? place.spot.facing : 0;
+    }
     if (mover.spot !== null) return layout.service[mover.station].facing;
     return mover.rig.heading;
   }

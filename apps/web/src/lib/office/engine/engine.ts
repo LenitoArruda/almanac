@@ -655,6 +655,7 @@ export class OfficeEngine {
     this.motion.step(dt, this.time);
     this.ambient.update(this.time, this.reduced || !this.preset.ambient);
     for (const rig of [...this.rigs.values()]) rig.update(dt, this.time);
+    this.syncSleep();
     for (const hook of this.hooks) hook(dt, this.time);
     this.updateRings();
     this.updateLabels();
@@ -744,8 +745,15 @@ export class OfficeEngine {
     label.state.textContent = model.appearance.label;
     label.dot.style.background = `#${model.appearance.color.toString(16).padStart(6, "0")}`;
     label.el.title = `${model.name}: ${model.appearance.label}`;
-    // No icon over the head (it covered the face); the animated "Zzz" shows sleep (spec 035).
-    this.zzz.set(model.id, model.appearance.key === "asleep");
+    // No icon over the head (it covered the face); the animated "Zzz" shows sleep (spec 035),
+    // switched on per frame in `syncSleep` since napping on the routine (spec 037) is not a model.
+  }
+
+  /** "Zzz" over whoever sleeps at rest: a deactivated agent, or an idle one napping at its desk (spec 037). */
+  private syncSleep(): void {
+    for (const [id, rig] of this.rigs) {
+      if (!rig.isLeaving) this.zzz.set(id, rig.isAsleep);
+    }
   }
 
   private removeLabel(id: string): void {

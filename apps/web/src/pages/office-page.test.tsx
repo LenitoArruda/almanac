@@ -241,7 +241,7 @@ describe("3D office page (spec 027)", () => {
     current = snapshot([live(A, "Alpha")]);
     renderApp("/office");
     const socket = await connect();
-    expect(await robot("Alpha")).toHaveTextContent("Alpha: Asleep");
+    expect(await robot("Alpha")).toHaveTextContent("Alpha: Idle");
 
     telemetry(socket, "agent", stateEvent(A, "reasoning", 200));
     expect(await robot("Alpha")).toHaveTextContent("Alpha: Reasoning");

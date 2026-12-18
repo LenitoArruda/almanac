@@ -58,8 +58,13 @@ describe("buildMotion", () => {
       station: "desk",
       midRun: false,
       bubble: null,
+      activity: "rotate",
     });
     expect(motion.get("sleepy")?.bubble).toBeNull();
+    expect(motion.get("sleepy")?.activity).toBe("sleep");
+    expect(motion.get("tool")?.activity).toBe("work");
+    expect(motion.get("boss")?.activity).toBe("work");
+    expect(motion.get("thinker")?.activity).toBe("work");
   });
 
   it("sends the robot home when the run ends, and keeps the outcome visible", () => {
@@ -67,6 +72,8 @@ describe("buildMotion", () => {
     expect(motion.get("a")).toMatchObject({
       station: "desk",
       bubble: { tone: "final" },
+      // ...and, with nothing running, an active agent goes on the idle routine (spec 037).
+      activity: "rotate",
     });
   });
 
@@ -78,6 +85,7 @@ describe("buildMotion", () => {
       station: "desk",
       midRun: false,
       bubble: null,
+      activity: "sleep",
     });
   });
 });

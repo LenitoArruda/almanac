@@ -41,9 +41,10 @@ import {
   CLIP_NAMES,
   JOINT_BONES,
   JOINT_ORDER,
-  POSES,
   clipFor,
   gaitFor,
+  poseSpecOf,
+  type ActivityPoseId,
   type ClipId,
   type Euler3,
   type JointKey,
@@ -70,6 +71,10 @@ const STAND_SHIFT = 0.04;
 const FADE = 0.7;
 /** How fast the bone rotations of a pose ease to a new pose (per second; ~0.3 s to settle most of the way). */
 const POSE_EASE = 3.5;
+/** How fast the figure settles onto the seat or gets up (per second; ~1 s to sit, so a person sits down at a human pace). */
+const SEAT_EASE = 3;
+/** Fastest a person turns round (radians per second). */
+const MAX_TURN = 2.5;
 
 const damp = (current: number, target: number, rate: number, dt: number) =>
   current + (target - current) * (1 - Math.exp(-rate * dt));
@@ -79,6 +84,9 @@ export class PersonKit {
   readonly geo: Record<string, BufferGeometry>;
   readonly glow: CanvasTexture;
   readonly eyes = new MeshStandardMaterial({ roughness: 0.3 });
+  /** What a person holds while eating or drinking (spec 037), built here: a bun and a cup. */
+  readonly food = new MeshStandardMaterial({ color: 0xd9a066, roughness: 0.8 });
+  readonly cup = new MeshStandardMaterial({ color: 0xf1ede4, roughness: 0.45 });
   readonly lens = new MeshStandardMaterial({
     color: 0x1b1d22,
     roughness: 0.35,
@@ -98,6 +106,8 @@ export class PersonKit {
       aura: new CircleGeometry(1.15, 32),
       pick: new BoxGeometry(3, 2.6, 3.4),
       glasses: glassesGeometry(),
+      bun: new SphereGeometry(0.05, 10, 8).scale(1, 0.7, 1),
+      cup: new CylinderGeometry(0.042, 0.032, 0.1, 12),
     };
     const size = 128;
     const el = document.createElement("canvas");
@@ -163,6 +173,8 @@ export class PersonKit {
     this.glow.dispose();
     this.eyes.dispose();
     this.lens.dispose();
+    this.food.dispose();
+    this.cup.dispose();
   }
 }
 
@@ -257,11 +269,22 @@ export class PersonRig {
   reduced = false;
   /** 1 at the desk, 0 away from it: scales what hangs at the desk (hit volume, name plate, ring). */
   deskFactor = 1;
+  /**
+   * Whether the person sits where it stands (spec 037): `auto` sits at the desk and
+   * stands elsewhere; the routine sets `sit` on a chair of the kitchen.
+   */
+  posture: "auto" | "sit" | "stand" = "auto";
+  /** What the idle routine has the person doing (spec 037); `none` leaves the pose to the state. */
+  activity: "none" | ActivityPoseId = "none";
+  /** What is in the right hand: a bite of food or a cup (spec 037). */
+  holding: "none" | "food" | "cup" = "none";
 
   model: RobotModel;
   private readonly lift = new Group();
   private readonly standIn = new Group();
   private readonly aura: Mesh;
+  private readonly heldFood: Mesh;
+  private readonly heldCup: Mesh;
   private readonly auraMat: MeshBasicMaterial;
   private readonly standInMats: MeshStandardMaterial[] = [];
   private dressed: Dressed | null = null;
@@ -299,6 +322,13 @@ export class PersonRig {
     this.aura.position.y = 0.025;
     this.aura.scale.set(1.5, 1.5, 1);
     this.root.add(this.aura);
+    this.heldFood = new Mesh(geo.bun, kit.food);
+    this.heldCup = new Mesh(geo.cup, kit.cup);
+    for (const item of [this.heldFood, this.heldCup]) {
+      item.visible = false;
+      item.castShadow = false;
+      this.root.add(item);
+    }
 
     this.buildStandIn();
     this.lift.add(this.standIn);
@@ -318,6 +348,16 @@ export class PersonRig {
     this.root.scale.setScalar(0.001);
     this.apply(model);
     this.tryDress();
+  }
+
+  /**
+   * Sound asleep and at rest (spec 035, 037): a deactivated agent at its desk, or an idle
+   * one napping there. The "Zzz" shows only then, never while walking to the chair.
+   */
+  get isAsleep(): boolean {
+    const sleeping =
+      this.model.appearance.pose === "sleep" || this.activity === "nap";
+    return sleeping && !this.leaving && !this.moving && this.deskFactor > 0.6;
   }
 
   /** The person is the loaded model (not the stand-in). */
@@ -390,7 +430,10 @@ export class PersonRig {
       Math.sin(this.heading - this.lift.rotation.y),
       Math.cos(this.heading - this.lift.rotation.y),
     );
-    this.lift.rotation.y += turn * (1 - Math.exp(-10 * dt));
+    // Eased, and never faster than a person turns on the spot (a whole turn on sitting down was a whip).
+    const eased = turn * (1 - Math.exp(-6 * dt));
+    const cap = MAX_TURN * dt;
+    this.lift.rotation.y += Math.max(-cap, Math.min(cap, eased));
 
     if (!this.dressed) this.tryDress();
     const pulse = this.model.appearance.active
@@ -398,7 +441,8 @@ export class PersonRig {
         ? 0.75
         : 0.5 + 0.5 * Math.sin(time * 4 + this.seed)
       : 0.35;
-    const asleep = this.model.appearance.pose === "sleep";
+    const asleep =
+      this.model.appearance.pose === "sleep" || this.activity === "nap";
     this.auraMat.opacity = Math.min(
       1,
       (asleep ? 0.12 : 0.22 + pulse * 0.3) + this.emphasis * 0.5,
@@ -647,17 +691,20 @@ export class PersonRig {
   private animate(d: Dressed, dt: number, time: number): void {
     const a = this.model.appearance;
     const moving = this.moving && !this.reduced;
-    const seated = !moving && this.deskFactor > 0.6;
+    const sits =
+      this.posture === "sit" ||
+      (this.posture === "auto" && this.deskFactor > 0.6);
+    const seated = !moving && sits;
     const { clip, speed } = moving
       ? gaitFor(this.speed / d.scale)
       : this.gesture !== "none"
         ? gestureClip(this.gesture)
-        : clipFor(a.pose, { seated });
+        : clipFor(this.poseKey(), { seated });
     this.playClip(d, clip, speed);
 
     // The pelvis sits further back, and lower, in the sitting clips: move the
     // figure so it ends up over the chair seat.
-    this.seatBlend = damp(this.seatBlend, seated ? 1 : 0, 9, dt);
+    this.seatBlend = damp(this.seatBlend, seated ? 1 : 0, SEAT_EASE, dt);
     const sb = this.seatBlend;
     d.figure.position.set(
       0,
@@ -689,6 +736,7 @@ export class PersonRig {
     }
 
     this.layer(d, dt, this.reduced ? this.seed : time + this.seed, moving);
+    this.placeHeld(d, moving);
 
     // The anchor follows the head, above it.
     if (d.head) {
@@ -696,6 +744,29 @@ export class PersonRig {
       this.root.worldToLocal(e3);
       this.anchors.head.position.set(e3.x, e3.y + 0.5, e3.z);
     }
+  }
+
+  /** The pose now: what the routine has the person doing, else the one of the state. */
+  private poseKey() {
+    return this.activity !== "none"
+      ? this.activity
+      : this.model.appearance.pose;
+  }
+
+  /** Puts what the person holds in its right hand, upright (a hand turned to the mouth does not tip it). */
+  private placeHeld(d: Dressed, moving: boolean): void {
+    const hold = moving ? "none" : this.holding;
+    this.heldFood.visible = hold === "food";
+    this.heldCup.visible = hold === "cup";
+    const item = hold === "food" ? this.heldFood : this.heldCup;
+    const hand = d.bones.handR;
+    if (hold === "none" || !hand) {
+      this.heldFood.visible = this.heldCup.visible = false;
+      return;
+    }
+    hand.getWorldPosition(e3);
+    this.root.worldToLocal(e3);
+    item.position.set(e3.x, e3.y + (hold === "cup" ? 0.05 : 0.025), e3.z);
   }
 
   private playClip(d: Dressed, id: ClipId, speed: number): void {
@@ -722,7 +793,7 @@ export class PersonRig {
       ? ({} as Partial<Record<JointKey, Euler3>>)
       : this.gesture !== "none"
         ? gestureJoints(this.gesture, t)
-        : POSES[this.model.appearance.pose].joints(t);
+        : poseSpecOf(this.poseKey()).joints(t);
     this.lift.updateWorldMatrix(true, false);
     this.lift.getWorldQuaternion(q1); // the figure's own frame
     for (const key of JOINT_ORDER) {
