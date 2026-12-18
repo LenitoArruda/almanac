@@ -62,4 +62,4 @@ Ao final desta entrega, quando um run dispara outro agente, a pessoa da origem *
 
 ## 8. Decisões abertas
 
-1. **Tempo máximo do trajeto:** se a rota for longa, limitar a duração (proposta: ≤ 6 s, acelerando a caminhada). _Dono:_ plano.
+1. **Tempo máximo do trajeto:** se a rota for longa, limitar a duração (proposta: ≤ 6 s, acelerando a caminhada). **Ajustado em 2026-12-18:** a 5 u/s as pessoas pareciam correr; a caminhada ficou em 2,2 u/s e a ida do encadeamento leva no máximo 14 s, com 4 u/s (trote leve) só em rotas longas. _Dono:_ plano.

@@ -213,6 +213,6 @@ describe("retarget and advance", () => {
         longest = Math.max(longest, routeLength(graph, s, goal));
       }
     }
-    expect(longest / WALK_SPEED).toBeLessThan(11);
+    expect(longest / WALK_SPEED).toBeLessThan(26);
   });
 });

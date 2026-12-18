@@ -290,10 +290,12 @@ export function advance(
 }
 
 /**
- * Walking speed in scene units per second: brisk, so the longest trip of a full
- * 30 desk office (about 52 units) stays near ten seconds (see the plan).
+ * Walking speed in scene units per second. A person is about 1.9 units tall, so
+ * 2.2 is a natural, slightly brisk walk (the first version used 5, which looked
+ * like running once the robots became people). The longest trip of a full 30 desk
+ * office (about 52 units) takes about 24 seconds, most trips far less.
  */
-export const WALK_SPEED = 5;
+export const WALK_SPEED = 2.2;
 
 /** Length of a route from the node the walker is at (for the tests and the speed choice). */
 export function routeLength(graph: RouteGraph, from: number, to: number) {

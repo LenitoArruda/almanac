@@ -35,9 +35,9 @@ export function tripOf(pulse: ChainPulse, now: number): Trip {
 }
 
 /** The longest an outbound walk takes (decision 1 of the spec): longer routes are walked faster. */
-export const MAX_TRIP_SECONDS = 6;
-/** Fastest pace (scene units per second); a brisk jog. */
-export const MAX_TRIP_SPEED = 9;
+export const MAX_TRIP_SECONDS = 14;
+/** Fastest pace (scene units per second); a light jog, only for long routes. */
+export const MAX_TRIP_SPEED = 4;
 /** Seconds spent handing the task over, or being refused. */
 export const HAND_OVER_SECONDS = 1.4;
 export const REFUSE_SECONDS = 1.6;
