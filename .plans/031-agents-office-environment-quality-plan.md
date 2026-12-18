@@ -1,7 +1,7 @@
 # Plano — Qualidade do escritório 3D (ambiente mais rico)
 
 > Spec: .specs/031-agents-office-environment-quality.md
-> Status: implementing
+> Status: done
 
 ## 1. Contexto
 
@@ -51,14 +51,14 @@ Pessoas (030), contrato de estações/roteamento (só ampliado com o descanso), 
 ## 6. Passos de implementação
 
 - [x] 1. Congelar o contrato (fixture de `buildLayout(1..30)`) antes de editar.
-- [ ] 2. Área de descanso: `stations.ts`, `layout.ts`, `routing.ts` (`restSpots`), testes.
-- [ ] 3. `kit.ts`: carregador, mapeamento de materiais, recentragem; testes com carregador falso.
-- [ ] 4. `scene-plan.ts` (posições das peças, obstáculos, zonas) e testes (1..30 agentes, corredores).
-- [ ] 5. `textures.ts` e `Palette` (piso por zona, tapete, céu, quadros, placas).
-- [ ] 6. `furniture.ts` / `station-furniture.ts` renderizando o plano (kit ou fallback).
-- [ ] 7. Iluminação e ambiente vivo (`ambient.ts`, luzes, tema) e integração no `engine.ts`.
-- [ ] 8. Qualidade (`props`) e trocas de nível sem recarregar.
-- [ ] 9. `CREDITS.md`, QA (lint, types:check, test, build), QA manual, status done.
+- [x] 2. Área de descanso: `stations.ts`, `layout.ts`, `routing.ts` (`restSpots`), testes.
+- [x] 3. `kit.ts`: carregador, mapeamento de materiais, recentragem; testes com carregador falso.
+- [x] 4. `scene-plan.ts` (posições das peças, obstáculos, zonas) e testes (1..30 agentes, corredores).
+- [x] 5. `textures.ts` e `Palette` (piso por zona, tapete, céu, quadros, placas).
+- [x] 6. `furniture.ts` / `station-furniture.ts` renderizando o plano (kit ou fallback).
+- [x] 7. Iluminação e ambiente vivo (`ambient.ts`, luzes, tema) e integração no `engine.ts`.
+- [x] 8. Qualidade (`props`) e trocas de nível sem recarregar.
+- [x] 9. `CREDITS.md`, QA (lint, types:check, test, build), QA manual, status done.
 
 ## 7. Riscos e mitigação
 
