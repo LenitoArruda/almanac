@@ -51,6 +51,7 @@ import { PersonAssets } from "./person-assets";
 import { PersonKit, PersonRig } from "./person-rig";
 import { buildStationFurniture } from "./station-furniture";
 import type { MotionIntent } from "../motion";
+import type { Trip } from "../chain-walk";
 
 export type EngineOptions = {
   /** Receives the canvas; must have a size (the engine follows it). */
@@ -310,6 +311,11 @@ export class OfficeEngine {
   /** What each robot should do and say (stations and bubbles, spec 028). */
   setMotion(intents: ReadonlyMap<string, MotionIntent>): void {
     this.motion.setIntents(intents);
+  }
+
+  /** A chain trigger: the person of the origin walks to the target's (spec 034). */
+  walkChain(trip: Trip): void {
+    this.motion.walkTrip(trip);
   }
 
   /** `prefers-reduced-motion`: robots stay at their desks and nothing animates continuously. */

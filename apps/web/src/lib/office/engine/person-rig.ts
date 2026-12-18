@@ -36,6 +36,7 @@ import {
   type LoadedHair,
 } from "./person-assets";
 import { buildShell, mergeShells, type Garment } from "./person-shells";
+import { gestureClip, gestureJoints, type Gesture } from "./person-gestures";
 import {
   CLIP_NAMES,
   JOINT_BONES,
@@ -245,6 +246,10 @@ export class PersonRig {
   heading = 0;
   /** The person is walking now. */
   moving = false;
+  /** A gesture acted out while standing still (spec 034); `none` leaves the pose to the state. */
+  gesture: Gesture = "none";
+  /** 0 to 1: a brief static highlight on the aura (reduced motion, spec 034). */
+  emphasis = 0;
   /** `prefers-reduced-motion`: static poses, no pulse and no entrance animation. */
   reduced = false;
   /** 1 at the desk, 0 away from it: scales what hangs at the desk (hit volume, name plate, ring). */
@@ -391,7 +396,10 @@ export class PersonRig {
         : 0.5 + 0.5 * Math.sin(time * 4 + this.seed)
       : 0.35;
     const asleep = this.model.appearance.pose === "sleep";
-    this.auraMat.opacity = asleep ? 0.12 : 0.22 + pulse * 0.3;
+    this.auraMat.opacity = Math.min(
+      1,
+      (asleep ? 0.12 : 0.22 + pulse * 0.3) + this.emphasis * 0.5,
+    );
 
     if (this.dressed) this.animate(this.dressed, dt, time);
     else this.animateStandIn(time);
@@ -639,7 +647,9 @@ export class PersonRig {
     const seated = !moving && this.deskFactor > 0.6;
     const { clip, speed } = moving
       ? gaitFor(this.speed / d.scale)
-      : clipFor(a.pose, { seated });
+      : this.gesture !== "none"
+        ? gestureClip(this.gesture)
+        : clipFor(a.pose, { seated });
     this.playClip(d, clip, speed);
 
     // The pelvis sits further back, and lower, in the sitting clips: move the
@@ -703,7 +713,9 @@ export class PersonRig {
   private layer(d: Dressed, dt: number, t: number, moving: boolean): void {
     const want = moving
       ? ({} as Partial<Record<JointKey, Euler3>>)
-      : POSES[this.model.appearance.pose].joints(t);
+      : this.gesture !== "none"
+        ? gestureJoints(this.gesture, t)
+        : POSES[this.model.appearance.pose].joints(t);
     this.lift.updateWorldMatrix(true, false);
     this.lift.getWorldQuaternion(q1); // the figure's own frame
     for (const key of JOINT_ORDER) {
