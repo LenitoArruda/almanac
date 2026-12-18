@@ -10,9 +10,22 @@ import {
 import type { OfficeLayout } from "../layout";
 import type { MotionIntent } from "../motion";
 import {
+  GAMES,
+  Matches,
+  STATIC_CLOCK,
+  pickGame,
+  pickPartner,
+  playClock,
+  playableGames,
+  type Match,
+} from "../play";
+import {
   EAT_SPOTS,
   MAX_ROUTINE_WALKERS,
   START_DELAY_MAX_S,
+  activityDuration,
+  endPlay,
+  inviteToPlay,
   pickEatSpot,
   startRoutine,
   stepRoutine,
@@ -69,10 +82,17 @@ type Mover = {
   routine: Routine | null;
   /** The place of the kitchen the routine reserved for eating, with what is held there. */
   place: { spot: ActivitySpot; holds: "food" | "cup" } | null;
+  /** The place of the game room the routine reserved for playing (spec 038); the match itself is in `matches`. */
+  game: ActivitySpot | null;
 };
 
-const NAP_ONLY: readonly RoutineActivity[] = ["nap"];
-const NAP_OR_EAT: readonly RoutineActivity[] = ["nap", "eat"];
+/** The menus of the routine by what is possible now: napping always, eating and playing when there is room. */
+const MENUS: readonly (readonly RoutineActivity[])[] = [
+  ["nap"],
+  ["nap", "eat"],
+  ["nap", "play"],
+  ["nap", "eat", "play"],
+];
 
 const SHARED = ["tools", "manager"] as const;
 
@@ -95,6 +115,8 @@ export class MotionSystem {
   };
   /** Who holds which place of the kitchen and the game room (spec 036), for the routine (spec 037). */
   private occupancy: Occupancy = new Map();
+  /** The games being played in the game room (spec 038); the engine draws their props from it. */
+  readonly matches = new Matches();
   private reduced = false;
   private dirty = true;
   private clock = 0;
@@ -118,9 +140,11 @@ export class MotionSystem {
     this.spots = { tools: new Map(), manager: new Map() };
     // The places of the activities changed too: every routine starts over from where its agent is.
     this.occupancy = new Map();
+    this.matches.clear();
     for (const mover of this.movers.values()) {
       mover.routine = null;
       mover.place = null;
+      mover.game = null;
       this.clearActivity(mover.rig);
       const w = mover.walker;
       mover.walker = walkerFree(w.x, w.z, w.heading);
@@ -188,6 +212,7 @@ export class MotionSystem {
     this.trips.forget(id);
     this.emphasis.delete(id);
     if (mover) this.clearActivity(mover.rig);
+    if (mover) this.leaveGame(id, mover);
     releaseSpots(this.occupancy, id);
     this.movers.delete(id);
     for (const kind of SHARED) this.spots[kind].delete(id);
@@ -202,6 +227,7 @@ export class MotionSystem {
     this.sync(time);
     this.settle(time);
     this.runRoutines(graph, layout, time);
+    this.animateGames(time);
     this.runErrands(graph, time);
     if (this.dirty) this.plan(graph, layout);
     for (const mover of this.movers.values()) {
@@ -254,6 +280,7 @@ export class MotionSystem {
         known.rig = rig;
         rig.activity = old.activity;
         rig.holding = old.holding;
+        rig.playClock = old.playClock;
         rig.posture = old.posture;
         rig.steered = true;
         rig.reduced = this.reduced;
@@ -282,6 +309,7 @@ export class MotionSystem {
         hurry: false,
         routine: null,
         place: null,
+        game: null,
       });
       this.bubbles.set(id, this.intents.get(id)?.bubble ?? null);
       this.dirty = true;
@@ -391,12 +419,14 @@ export class MotionSystem {
     rig.activity = "none";
     rig.holding = "none";
     rig.posture = "auto";
+    rig.playClock = null;
   }
 
   /** The routine ends (a run arrived, the agent was deactivated): the place and what is held are given up. */
   private endRoutine(id: string, mover: Mover): void {
     mover.routine = null;
     mover.place = null;
+    this.leaveGame(id, mover);
     releaseSpots(this.occupancy, id);
     this.clearActivity(mover.rig);
     this.dirty = true;
@@ -411,6 +441,8 @@ export class MotionSystem {
     const routine = mover.routine;
     if (!routine || routine.phase === "choose" || !routine.activity)
       return undefined;
+    if (routine.activity === "play" && mover.game)
+      return graph.activitySpots[mover.game.id];
     if (routine.activity === "eat" && mover.place)
       return graph.activitySpots[mover.place.spot.id];
     const slot = this.deskSeat(id);
@@ -436,8 +468,12 @@ export class MotionSystem {
     time: number,
   ): void {
     let walking = 0;
-    for (const m of this.movers.values())
+    // Who could be invited to a game: idle, on the routine, free of a chain trip and of any match (spec 038).
+    let eligible = 0;
+    for (const [id, m] of this.movers) {
       if (m.routine?.phase === "going") walking += 1;
+      if (this.canBeInvited(id, m)) eligible += 1;
+    }
     for (const [id, mover] of this.movers) {
       if (this.intents.get(id)?.activity !== "rotate") {
         if (mover.routine) this.endRoutine(id, mover);
@@ -447,6 +483,11 @@ export class MotionSystem {
       if (mover.errand) {
         // A chain trip comes first: it stands up and walks, then goes back to what it did.
         if (routine.phase === "doing") {
+          // A game is given up for the trip (the partner picks something else); it goes back to nap.
+          if (routine.activity === "play") {
+            this.leaveGame(id, mover);
+            routine.activity = "nap";
+          }
           routine.phase = "going";
           this.clearActivity(mover.rig);
         }
@@ -462,7 +503,7 @@ export class MotionSystem {
       const event = stepRoutine(routine, {
         now: time,
         arrived,
-        available: this.canEat(layout) ? NAP_OR_EAT : NAP_ONLY,
+        available: this.menuFor(id, layout, eligible, walking),
         canWalk: walking < MAX_ROUTINE_WALKERS,
         frozen: this.reduced,
       });
@@ -472,6 +513,7 @@ export class MotionSystem {
       } else if (event === "arrived") {
         walking -= 1;
         this.arriveAtActivity(mover, routine);
+        this.arrivePlay(id, mover, routine, time);
       }
     }
   }
@@ -483,9 +525,11 @@ export class MotionSystem {
     layout: OfficeLayout,
     routine: Routine,
   ): void {
+    this.leaveGame(id, mover);
     releaseSpots(this.occupancy, id);
     mover.place = null;
     this.clearActivity(mover.rig);
+    if (routine.activity === "play") this.startPlay(id, mover, layout, routine);
     if (routine.activity === "eat") {
       const eat = pickEatSpot(routine.rng, (pointId) => {
         const point = pointById(layout.activities, pointId);
@@ -512,6 +556,184 @@ export class MotionSystem {
       rig.posture = sits ? "sit" : "stand";
       rig.activity = sits ? "eat" : "sip";
       rig.holding = mover.place.holds;
+    }
+  }
+
+  // ---- the game room (spec 038) ---------------------------------------------
+
+  /** Free places at a point of the game room, by its id. */
+  private freeAt(layout: OfficeLayout, pointId: string): number {
+    const point = pointById(layout.activities, pointId);
+    return point ? freeSpots(this.occupancy, point) : 0;
+  }
+
+  /** An idle agent that can be called to a game: on the routine, no chain trip, in no match. */
+  private canBeInvited(id: string, mover: Mover): boolean {
+    return (
+      this.intents.get(id)?.activity === "rotate" &&
+      mover.routine !== null &&
+      !mover.errand &&
+      !this.matches.of(id)
+    );
+  }
+
+  /** The activities `id` may pick now: eating needs a free place, playing needs a game it can start. */
+  private menuFor(
+    id: string,
+    layout: OfficeLayout,
+    eligible: number,
+    walking: number,
+  ): readonly RoutineActivity[] {
+    const self = this.movers.get(id);
+    const others = eligible - (self && this.canBeInvited(id, self) ? 1 : 0);
+    // The one invited walks too: no pair game when the corridors are already full.
+    const partner = others > 0 && walking + 1 < MAX_ROUTINE_WALKERS;
+    const play =
+      playableGames({
+        partner,
+        free: (pointId) => this.freeAt(layout, pointId),
+      }).length > 0;
+    return MENUS[(this.canEat(layout) ? 1 : 0) + (play ? 2 : 0)] ?? MENUS[0]!;
+  }
+
+  /**
+   * The routine picked "play": choose a game, reserve the place (and, for a pair,
+   * invite another idle agent, who drops what it does and walks to the game),
+   * and open the match. Nothing possible any more: it naps (always possible).
+   */
+  private startPlay(
+    id: string,
+    mover: Mover,
+    layout: OfficeLayout,
+    routine: Routine,
+  ): void {
+    const candidates: string[] = [];
+    let walking = 0;
+    for (const [other, m] of this.movers) {
+      if (m.routine?.phase === "going") walking += 1;
+      if (other !== id && this.canBeInvited(other, m)) candidates.push(other);
+    }
+    const pick = pickGame(routine.rng, {
+      partner: candidates.length > 0 && walking + 1 < MAX_ROUTINE_WALKERS,
+      free: (pointId) => this.freeAt(layout, pointId),
+    });
+    const point = pick
+      ? pointById(layout.activities, GAMES[pick.game].pointId)
+      : undefined;
+    const spot = point ? claimSpot(this.occupancy, point, id) : null;
+    if (!pick || !point || !spot) {
+      releaseSpots(this.occupancy, id);
+      routine.activity = "nap";
+      return;
+    }
+    const partnerId = pick.pair ? pickPartner(routine.rng, candidates) : null;
+    const partner = partnerId ? this.movers.get(partnerId) : undefined;
+    mover.game = spot;
+    let paired = false;
+    if (partner && partnerId && partner.routine) {
+      // The invitation: it leaves the kitchen or its nap, gets up and walks to the other side of the table.
+      this.leaveGame(partnerId, partner);
+      releaseSpots(this.occupancy, partnerId);
+      const partnerSpot = claimSpot(this.occupancy, point, partnerId);
+      if (partnerSpot) {
+        partner.place = null;
+        partner.game = partnerSpot;
+        this.clearActivity(partner.rig);
+        inviteToPlay(partner.routine);
+        this.matches.open(pick.game, [id, partnerId]);
+        paired = true;
+      }
+    }
+    if (!paired && GAMES[pick.game].minPlayers === 2) {
+      // A game of two is not played alone: nobody to call any more, so it naps.
+      releaseSpots(this.occupancy, id);
+      mover.game = null;
+      routine.activity = "nap";
+    } else if (!paired) {
+      this.matches.open(pick.game, [id]);
+    }
+    this.dirty = true;
+  }
+
+  /** The person got to its place of the game: it waits there for the partner and the match starts when both are in place. */
+  private arrivePlay(
+    id: string,
+    mover: Mover,
+    routine: Routine,
+    time: number,
+  ): void {
+    if (routine.activity !== "play" || !mover.game) return;
+    mover.rig.posture = mover.game.posture === "sit" ? "sit" : "stand";
+    mover.rig.activity = "none";
+    mover.rig.holding = "none";
+    if (!this.matches.arrive(id, time)) return;
+    const match = this.matches.of(id);
+    if (match) this.beginMatch(match, time);
+  }
+
+  /**
+   * Every player is in place: the game starts, the same instant for all. A match of
+   * two ends for both at once (one draw of 30 to 90 s), so the pair never splits
+   * by chance; a lone player keeps the time its own routine drew.
+   */
+  private beginMatch(match: Match, time: number): void {
+    const players = match.players.flatMap((who) => {
+      const m = this.movers.get(who);
+      return m ? [m] : [];
+    });
+    if (players.length > 1) {
+      const lead = players[players.length - 1]?.routine;
+      const until = time + (lead ? activityDuration(lead.rng, "play") : 45);
+      for (const p of players) if (p.routine) p.routine.until = until;
+    }
+    for (const p of players) {
+      p.rig.posture = p.game?.posture === "sit" ? "sit" : "stand";
+      p.rig.holding = "none";
+      p.rig.activity = match.game;
+    }
+  }
+
+  /**
+   * The agent leaves its game, whatever the reason: it picked something else, a run
+   * came, it was deactivated or removed, a chain trip called it. This is the single
+   * place where a game ends for a player (spec 039 changes what happens next, not this).
+   * Whoever was left without a game picks another activity at once (CA3).
+   */
+  private leaveGame(id: string, mover: Mover): void {
+    if (mover.game) releaseSpots(this.occupancy, id);
+    mover.game = null;
+    const departure = this.matches.leave(id, this.clock);
+    if (!departure) return;
+    for (const other of departure.displaced) this.displace(other);
+    if (departure.started) this.beginMatch(departure.match, this.clock);
+  }
+
+  /** The game of this player ended because the partner left: it gives up the place and picks again right now. */
+  private displace(id: string): void {
+    const mover = this.movers.get(id);
+    if (!mover) return;
+    mover.game = null;
+    releaseSpots(this.occupancy, id);
+    this.clearActivity(mover.rig);
+    if (mover.routine) endPlay(mover.routine, this.clock);
+    this.dirty = true;
+  }
+
+  /** Puts every player of a running match on the shared clock of the game, or on a held frame (reduced motion). */
+  private animateGames(time: number): void {
+    for (const match of this.matches.all()) {
+      for (const who of match.players) {
+        const rig = this.movers.get(who)?.rig;
+        if (!rig) continue;
+        if (match.liveAt === null) rig.playClock = null;
+        else if (this.reduced) rig.playClock = STATIC_CLOCK[match.game];
+        else
+          rig.playClock = playClock(
+            match.game,
+            this.matches.roleOf(who),
+            time - match.liveAt,
+          );
+      }
     }
   }
 
@@ -591,6 +813,8 @@ export class MotionSystem {
   /** The way a robot faces when it stands still: towards its desk, or the station's furniture. */
   private restHeading(mover: Mover, layout: OfficeLayout): number {
     if (mover.station === "desk") {
+      if (mover.game && mover.routine?.phase === "doing")
+        return mover.game.facing;
       const place = mover.routine?.phase === "doing" ? mover.place : null;
       return place ? place.spot.facing : 0;
     }

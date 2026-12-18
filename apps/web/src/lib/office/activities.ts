@@ -220,26 +220,8 @@ function gameRoom(
     solid: true,
   });
   gadget({ kind: "pool", x: x(4.6), z: z(4.55), tag: "game", solid: true });
-  // Small things on the tables (high quality): a ball and two paddles, the pool balls.
-  gadget({
-    kind: "ball",
-    x: x(1.45),
-    y: 0.76,
-    z: z(2.45),
-    level: 3,
-    tag: "small",
-  });
-  for (const side of [-1, 1]) {
-    gadget({
-      kind: "paddle",
-      x: x(1.6 + side * 0.45),
-      y: 0.76,
-      z: z(side < 0 ? 1.7 : 4.2),
-      ry: side * 0.5,
-      level: 3,
-      tag: "small",
-    });
-  }
+  // Small things on the tables (high quality): the pool balls. The ping-pong ball and paddles and the
+  // white pool ball move in the games (spec 038), so they are drawn by `engine/play-props.ts`.
   gadget({
     kind: "poolBalls",
     x: x(5.15),

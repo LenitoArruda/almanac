@@ -37,8 +37,8 @@ export function mulberry32(seed: number): Rng {
   };
 }
 
-/** What an idle agent can do; spec 038 adds "play". */
-export type RoutineActivity = "eat" | "nap";
+/** What an idle agent can do (spec 038 added "play"). */
+export type RoutineActivity = "eat" | "nap" | "play";
 
 export type ActivityDef = {
   /** Relative chance in the draw. */
@@ -52,6 +52,8 @@ export type ActivityDef = {
 export const ROUTINE_ACTIVITIES: Record<RoutineActivity, ActivityDef> = {
   eat: { weight: 1, minS: 20, maxS: 60 },
   nap: { weight: 1, minS: 20, maxS: 60 },
+  // A match lasts 30 to 90 seconds (spec 038, open decision 2: to be tuned by the user).
+  play: { weight: 1.5, minS: 30, maxS: 90 },
 };
 
 /** A new routine waits up to this long (seconds) before the first choice, so agents do not leave together. */
@@ -207,4 +209,25 @@ export function pickEatSpot(
     if (roll < 0) return s;
   }
   return open[open.length - 1] ?? null;
+}
+
+/**
+ * An invitation (spec 038): puts the routine of the invited agent on its way to the
+ * game of its partner, whatever it was doing, as if it had picked "play" itself. The
+ * way back is the usual one: when the match ends it picks the next activity, never
+ * "play" again straight away.
+ */
+export function inviteToPlay(routine: Routine): void {
+  routine.activity = "play";
+  routine.phase = "going";
+}
+
+/**
+ * The match this agent was in ended without it (a partner left, spec 038, CA3): it
+ * picks its next activity right now, instead of waiting for its time to run out.
+ */
+export function endPlay(routine: Routine, now: number): void {
+  routine.activity = "play";
+  routine.phase = "doing";
+  routine.until = now;
 }

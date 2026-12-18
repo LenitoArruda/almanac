@@ -71,6 +71,8 @@ const STAND_SHIFT = 0.04;
 const FADE = 0.7;
 /** How fast the bone rotations of a pose ease to a new pose (per second; ~0.3 s to settle most of the way). */
 const POSE_EASE = 3.5;
+/** The poses of the games (spec 038) follow the match clock closely, so the paddle meets the ball; it blends in from the slow ease. */
+const PLAY_EASE = 12;
 /** How fast the figure settles onto the seat or gets up (per second; ~1 s to sit, so a person sits down at a human pace). */
 const SEAT_EASE = 3;
 /** Fastest a person turns round (radians per second). */
@@ -278,6 +280,11 @@ export class PersonRig {
   activity: "none" | ActivityPoseId = "none";
   /** What is in the right hand: a bite of food or a cup (spec 037). */
   holding: "none" | "food" | "cup" = "none";
+  /**
+   * The clock a game pose reads (spec 038): the shared time of the match, so the two
+   * players and the ball stay in step; `null` outside a game (the pose reads its own time).
+   */
+  playClock: number | null = null;
 
   model: RobotModel;
   private readonly lift = new Group();
@@ -291,6 +298,7 @@ export class PersonRig {
   private readonly current = zeroJoints();
   private clip: ClipId | null = null;
   private seatBlend = 1;
+  private playBlend = 0;
   private age = 0;
   private leaving = false;
   private skipFrame = false;
@@ -375,6 +383,17 @@ export class PersonRig {
       this.undress();
       this.tryDress();
     }
+  }
+
+  /**
+   * World position of a hand (spec 038: what a player holds, and the ball, follow it).
+   * `false` while the stand-in figure is shown, which has no hands.
+   */
+  handWorld(side: "L" | "R", out: Vector3): boolean {
+    const hand = this.dressed?.bones[side === "L" ? "handL" : "handR"];
+    if (!hand) return false;
+    hand.getWorldPosition(out);
+    return true;
   }
 
   /** World position of the head anchor, for labels, bubbles and lines. */
@@ -735,7 +754,8 @@ export class PersonRig {
       d.mixer.update(dt);
     }
 
-    this.layer(d, dt, this.reduced ? this.seed : time + this.seed, moving);
+    const own = this.reduced ? this.seed : time + this.seed;
+    this.layer(d, dt, this.playClock ?? own, moving);
     this.placeHeld(d, moving);
 
     // The anchor follows the head, above it.
@@ -796,11 +816,19 @@ export class PersonRig {
         : poseSpecOf(this.poseKey()).joints(t);
     this.lift.updateWorldMatrix(true, false);
     this.lift.getWorldQuaternion(q1); // the figure's own frame
+    // Inside a game the pose follows the shared clock more tightly, after a slow blend in from the last pose.
+    this.playBlend = damp(
+      this.playBlend,
+      this.playClock === null ? 0 : 1,
+      0.8,
+      dt,
+    );
+    const ease = POSE_EASE + (PLAY_EASE - POSE_EASE) * this.playBlend;
     for (const key of JOINT_ORDER) {
       const cur = this.current[key];
       const goal = want[key] ?? [0, 0, 0];
       for (let i = 0; i < 3; i++)
-        cur[i] = damp(cur[i] as number, goal[i] as number, POSE_EASE, dt);
+        cur[i] = damp(cur[i] as number, goal[i] as number, ease, dt);
       const bone = d.bones[key];
       if (!bone) continue;
       (d.base[key] ??= new Quaternion()).copy(bone.quaternion);

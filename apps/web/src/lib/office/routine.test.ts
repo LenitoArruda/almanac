@@ -7,7 +7,9 @@ import {
   ROUTINE_ACTIVITIES,
   START_DELAY_MAX_S,
   activityDuration,
+  endPlay,
   hashSeed,
+  inviteToPlay,
   mulberry32,
   pickActivity,
   pickEatSpot,
@@ -230,5 +232,52 @@ describe("pickEatSpot", () => {
     ).toBe("kitchen-counter");
     expect(pickEatSpot(rng, () => 0)).toBeNull();
     expect(EAT_SPOTS.map((s) => s.holds)).toEqual(["food", "cup"]);
+  });
+});
+
+describe("play in the routine (spec 038)", () => {
+  it("is on the menu with a 30 to 90 second match", () => {
+    expect(ROUTINE_ACTIVITIES.play).toMatchObject({ minS: 30, maxS: 90 });
+    const rng = mulberry32(4);
+    for (let i = 0; i < 200; i += 1) {
+      const d = activityDuration(rng, "play");
+      expect(d).toBeGreaterThanOrEqual(30);
+      expect(d).toBeLessThanOrEqual(90);
+    }
+  });
+
+  it("is picked, but never twice in a row", () => {
+    const rng = mulberry32(8);
+    const all: RoutineActivity[] = ["eat", "nap", "play"];
+    const seen = new Set<RoutineActivity | null>();
+    for (let i = 0; i < 200; i += 1) {
+      seen.add(pickActivity(rng, "play", all));
+      expect(pickActivity(rng, "play", all)).not.toBe("play");
+    }
+    expect(seen.has("eat") && seen.has("nap")).toBe(true);
+    expect(pickActivity(mulberry32(1), "nap", all)).not.toBe("nap");
+  });
+
+  it("calls an invited agent to the game whatever it was doing, and ends it when the partner leaves", () => {
+    const routine = startRoutine("guest", 0);
+    routine.phase = "doing";
+    routine.activity = "nap";
+    routine.until = 99;
+    inviteToPlay(routine);
+    expect(routine).toMatchObject({ phase: "going", activity: "play" });
+    // It arrives and plays; the partner leaves: it picks the next activity at once, and not play again.
+    stepRoutine(
+      routine,
+      input({ now: 10, arrived: true, available: ["eat", "nap", "play"] }),
+    );
+    expect(routine.phase).toBe("doing");
+    endPlay(routine, 20);
+    expect(
+      stepRoutine(
+        routine,
+        input({ now: 20, available: ["eat", "nap", "play"] }),
+      ),
+    ).toBe("chosen");
+    expect(routine.activity).not.toBe("play");
   });
 });

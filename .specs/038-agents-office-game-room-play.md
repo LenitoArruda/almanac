@@ -1,6 +1,6 @@
 # 038 - Sala de jogos: jogar sozinho e em dupla
 
-- **Status:** approved
+- **Status:** done
 - **Data:** 2026-12-18
 - **Atualizado em:** 2026-12-18 (fatia 3 de 4 do épico "vida no escritório 3D")
 - **Aprovação:** **aprovada pelo usuário no chat em 2026-12-18** (corte do épico e execução com `orchestrate-me`).
