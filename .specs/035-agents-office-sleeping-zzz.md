@@ -1,6 +1,6 @@
 # 035 - "Zzz" quando o agente está dormindo
 
-- **Status:** approved
+- **Status:** done
 - **Data:** 2026-12-17
 - **Atualizado em:** 2026-12-17 (fatia 6 de 6 do épico "escritório 3D, rodada 2")
 - **Aprovação:** **aprovada pelo usuário no chat em 2026-12-17** (corte do épico, download de pacotes CC0 e execução com `orchestrate-me`).
