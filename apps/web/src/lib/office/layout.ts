@@ -4,7 +4,7 @@
  * and the whole office only reflows when it crosses a step.
  */
 
-import { buildService, type ServiceStations } from "./stations";
+import { buildRest, buildService, type ServiceStations } from "./stations";
 
 export type StationKind = "desk" | "tools" | "manager";
 
@@ -47,7 +47,7 @@ export type OfficeLayout = {
   rows: number;
   /** Only the desks: the engine indexes this list by desk slot. */
   stations: Station[];
-  /** The tools station and the manager desk, in a strip behind the first row (spec 028). */
+  /** The tools station and the manager desk (strip behind the first row, spec 028) and the rest area (in front of the last row, spec 031). */
   service: ServiceStations;
   /** Floor area the desks and the service strip occupy, plus a margin all around. */
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -81,17 +81,23 @@ export function buildLayout(agentCount: number): OfficeLayout {
   const halfX = ((cols - 1) / 2) * DESK_PITCH_X + DESK_PITCH_X * 0.9;
   const halfZ = ((rows - 1) / 2) * DESK_PITCH_Z + DESK_PITCH_Z * 0.9;
   const { service, minZ } = buildService(stations[0]?.z ?? 0, halfX, capacity);
+  // The rest area (spec 031) sits in front of the last row; nothing above it moves.
+  const { rest, maxZ } = buildRest(
+    stations[stations.length - 1]?.z ?? 0,
+    halfX,
+    capacity,
+  );
   return {
     capacity,
     cols,
     rows,
     stations,
-    service,
+    service: { ...service, rest },
     bounds: {
       minX: -halfX,
       maxX: halfX,
       minZ: Math.min(-halfZ, minZ),
-      maxZ: halfZ,
+      maxZ: Math.max(halfZ, maxZ),
     },
   };
 }

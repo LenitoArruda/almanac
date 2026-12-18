@@ -158,3 +158,42 @@ describe("buildService", () => {
     );
   });
 });
+
+describe("buildRest (spec 031)", () => {
+  it("has a spot for every agent, in rows below the last lane and inside the bounds", () => {
+    for (const n of [1, 4, 10, 17, 30]) {
+      const layout = buildLayout(n);
+      const { rest } = layout.service;
+      const lastRowZ = layout.stations[layout.stations.length - 1]?.z ?? 0;
+      expect(rest.slots.length).toBeGreaterThanOrEqual(
+        Math.min(n, layout.capacity),
+      );
+      for (const slot of rest.slots) {
+        expect(slot.z).toBeGreaterThan(lastRowZ + 2.15);
+        expect(slot.z).toBeLessThan(rest.furnitureZ);
+        expect(slot.x).toBeGreaterThan(layout.bounds.minX);
+        expect(slot.x).toBeLessThan(layout.bounds.maxX);
+      }
+      expect(layout.bounds.maxZ).toBeGreaterThanOrEqual(
+        rest.furnitureZ + rest.furnitureDepth,
+      );
+    }
+  });
+
+  it("spaces the spots so two people never stand on each other", () => {
+    const { rest } = buildLayout(30).service;
+    for (const [i, a] of rest.slots.entries()) {
+      for (const b of rest.slots.slice(i + 1)) {
+        expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThanOrEqual(
+          Math.min(SLOT_PITCH_X, SLOT_PITCH_Z) - 1e-9,
+        );
+      }
+    }
+  });
+
+  it("is not a station wish: the states still go to the desk, tools and manager", () => {
+    expect(buildLayout(4).service.rest.kind).toBe("rest");
+    expect(stationFor("asleep")).toBe("desk");
+    expect(stationFor("idle")).toBe("desk");
+  });
+});

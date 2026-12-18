@@ -28,6 +28,10 @@ export type QualityPreset = {
   detail: 1 | 2;
   /** Environment reflections on the materials. */
   reflections: boolean;
+  /** Furniture detail (spec 031): 1 core pieces, 2 adds decoration, 3 adds small things and lamps. */
+  props: 1 | 2 | 3;
+  /** Plants, curtains and screens move gently (spec 031); off at the lowest level. */
+  ambient: boolean;
 };
 
 export const PRESETS: Record<QualityLevel, QualityPreset> = {
@@ -40,6 +44,8 @@ export const PRESETS: Record<QualityLevel, QualityPreset> = {
     msaa: true,
     detail: 2,
     reflections: true,
+    props: 3,
+    ambient: true,
   },
   medium: {
     maxPixelRatio: 1.5,
@@ -50,6 +56,8 @@ export const PRESETS: Record<QualityLevel, QualityPreset> = {
     msaa: true,
     detail: 2,
     reflections: true,
+    props: 2,
+    ambient: true,
   },
   low: {
     maxPixelRatio: 1,
@@ -60,6 +68,8 @@ export const PRESETS: Record<QualityLevel, QualityPreset> = {
     msaa: false,
     detail: 1,
     reflections: false,
+    props: 1,
+    ambient: false,
   },
 };
 
