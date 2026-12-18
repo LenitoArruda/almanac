@@ -22,7 +22,7 @@
 | ---- | ------------- | ---------- | ------------ | ------------------------------------ |
 | 1A   | 032           | hoje       | hoje         | merge `008a3d1`; push pendente (403) |
 | 1B   | 030, 031      | hoje       | —            | —                                    |
-| 2    | 033, 034, 035 | —          | —            | —                                    |
+| 2    | 033, 034, 035 | hoje       | —            | —                                    |
 
 A onda 1 foi dividida em lotes: subagentes em segundo plano não baixam arquivos, e a 030 e a 031 dependem de pacotes CC0 que precisam estar em disco antes. A 032 não depende deles e começa já. A 033 depende da 032 e só entra depois do merge dela.
 
@@ -50,6 +50,10 @@ A onda 1 foi dividida em lotes: subagentes em segundo plano não baixam arquivos
 - [030] subagente lançado (background) no worktree ../almanac-spec-030.
 - Kenney Furniture Kit baixado com autorização (140 .glb, 2,3 MB, CC0), commit `d18fa4c`.
 - [031] subagente lançado (background) no worktree ../almanac-spec-031.
+
+- [030] concluído: RESULTADO ok, commit `b74ee78`. [031] concluído: RESULTADO ok, commits `90d6dc0`, `51b0cc2`, `118c008`.
+- Onda 1B integrada: merges sem conflito de código (só README e CREDITS), QA verde (lint, tipos, build; api 842, web 440, pr-qa 240; e2e 7/7); docs `1cbe26c`; worktrees removidos.
+- Onda 2 lançada: [033], [034], [035] em paralelo, cada um no seu worktree.
 
 ## 5. Resultado consolidado
 
