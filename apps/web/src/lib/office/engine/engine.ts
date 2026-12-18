@@ -49,6 +49,7 @@ import { KIT_MODELS } from "../scene-plan";
 import { MotionSystem } from "./motion-system";
 import { PersonAssets } from "./person-assets";
 import { PersonKit, PersonRig } from "./person-rig";
+import { SleepZzz } from "./sleep-zzz";
 import { buildStationFurniture } from "./station-furniture";
 import type { MotionIntent } from "../motion";
 
@@ -128,6 +129,7 @@ export class OfficeEngine {
   private furniture: Furniture | null = null;
   private readonly motion: MotionSystem;
   private reduced = false;
+  private readonly zzz: SleepZzz;
   private readonly assets = new PersonAssets();
   private kit: PersonKit;
   private env: Texture | null = null;
@@ -182,6 +184,7 @@ export class OfficeEngine {
     );
 
     this.rig = new CameraRig(opts.container);
+    this.zzz = new SleepZzz(opts.labels);
     this.motion = new MotionSystem(this.rigs, opts.labels, (id) =>
       this.slots.get(id),
     );
@@ -316,6 +319,7 @@ export class OfficeEngine {
   setReducedMotion(reduced: boolean): void {
     this.reduced = reduced;
     this.motion.setReduced(reduced);
+    this.zzz.setReduced(reduced);
     for (const rig of this.rigs.values()) rig.reduced = reduced;
   }
 
@@ -347,6 +351,7 @@ export class OfficeEngine {
     }
     this.rigs.clear();
     for (const id of [...this.labels.keys()]) this.removeLabel(id);
+    this.zzz.dispose();
     this.furniture?.group.removeFromParent();
     this.furniture?.dispose();
     this.kitLibrary?.dispose();
@@ -743,12 +748,17 @@ export class OfficeEngine {
     label.dot.style.background = `#${model.appearance.color.toString(16).padStart(6, "0")}`;
     label.el.title = `${model.name}: ${model.appearance.label}`;
     label.glyph.src = glyphPlateUrl(model.appearance);
+    // The sleeping glyph gives way to the animated "Zzz" (spec 035).
+    const asleep = model.appearance.key === "asleep";
+    label.glyph.hidden = asleep;
+    this.zzz.set(model.id, asleep);
   }
 
   private removeLabel(id: string): void {
     const label = this.labels.get(id);
     label?.el.remove();
     label?.glyph.remove();
+    this.zzz.remove(id);
     this.labels.delete(id);
   }
 
@@ -805,6 +815,7 @@ export class OfficeEngine {
       );
     }
     this.motion.placeBubbles(camera, this.width, this.height, plateScale);
+    this.zzz.update(this.rigs, camera, this.width, this.height, glyphScale);
   }
 
   // ---- pointer ------------------------------------------------------------
