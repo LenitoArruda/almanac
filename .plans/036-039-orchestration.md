@@ -20,7 +20,7 @@ Estados: `pendente | executando | mesclada | bloqueada | falhou | pulada`.
 
 | Onda | Specs    | Lançada em | Concluída em | Merge/push |
 | ---- | -------- | ---------- | ------------ | ---------- |
-| 1    | 036      | —          | —            | —          |
+| 1    | 036      | 2026-12-18 | —            | —          |
 | 2    | 037      | —          | —            | —          |
 | 3    | 038, 039 | —          | —            | —          |
 
@@ -35,6 +35,8 @@ Estados: `pendente | executando | mesclada | bloqueada | falhou | pulada`.
 
 - 2026-12-18 — specs 036-039 aprovadas pelo usuário no chat e commitadas (`c9b8ce6`).
 - 2026-12-18 — decisões de orquestração: integração local em `feat/rag-ingestion` (push bloqueado pelo 403 de permissão no GitHub, não contornado); infra via `docker compose`; commits com o trailer `Co-Authored-By: Claude Sonnet 5.5`; 038 e 039 integradas em ordem numérica por mexerem nos mesmos arquivos.
+
+- 2026-12-18 — [036] subagente lançado (background) no worktree `../almanac-spec-036`.
 
 ## 5. Resultado consolidado
 
