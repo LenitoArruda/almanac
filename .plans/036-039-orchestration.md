@@ -18,11 +18,11 @@ Estados: `pendente | executando | mesclada | bloqueada | falhou | pulada`.
 
 ## 2. Ondas
 
-| Onda | Specs    | Lançada em | Concluída em | Merge/push |
-| ---- | -------- | ---------- | ------------ | ---------- |
-| 1    | 036      | 2026-12-18 | —            | —          |
-| 2    | 037      | —          | —            | —          |
-| 3    | 038, 039 | —          | —            | —          |
+| Onda | Specs    | Lançada em | Concluída em | Merge/push        |
+| ---- | -------- | ---------- | ------------ | ----------------- |
+| 1    | 036      | 2026-12-18 | 2026-12-18   | `a2bd3ad` (local) |
+| 2    | 037      | 2026-12-18 | —            | —                 |
+| 3    | 038, 039 | —          | —            | —                 |
 
 ## 3. Grafo de dependências
 
@@ -37,8 +37,12 @@ Estados: `pendente | executando | mesclada | bloqueada | falhou | pulada`.
 - 2026-12-18 — decisões de orquestração: integração local em `feat/rag-ingestion` (push bloqueado pelo 403 de permissão no GitHub, não contornado); infra via `docker compose`; commits com o trailer `Co-Authored-By: Claude Sonnet 5.5`; 038 e 039 integradas em ordem numérica por mexerem nos mesmos arquivos.
 
 - 2026-12-18 — [036] subagente lançado (background) no worktree `../almanac-spec-036`.
+- 2026-12-18 — [036] concluído: RESULTADO ok, commits `e27269b` e `5a2d246` (CA5 parcial: 60 fps não medido; colisão de rotas amostrada).
+- 2026-12-18 — onda 1 integrada: merge `a2bd3ad`, QA verde (lint, tipos, build, testes web 561, api 842, pr-qa 240, issue-agent 178); push bloqueado pelo 403.
+- 2026-12-18 — [037] subagente lançado (background) no worktree `../almanac-spec-037`.
 
 ## 5. Resultado consolidado
 
-| Spec | Resultado | Commit da spec | Merge | QA  | Bloqueios |
-| ---- | --------- | -------------- | ----- | --- | --------- |
+| Spec | Resultado | Commit da spec       | Merge     | QA    | Bloqueios            |
+| ---- | --------- | -------------------- | --------- | ----- | -------------------- |
+| 036  | ok        | `e27269b`, `5a2d246` | `a2bd3ad` | verde | CA5 (60 fps) parcial |
