@@ -22,7 +22,7 @@ Estados: `pendente | executando | mesclada | bloqueada | falhou | pulada`.
 | ---- | -------- | ---------- | ------------ | ----------------- |
 | 1    | 036      | 2026-12-18 | 2026-12-18   | `a2bd3ad` (local) |
 | 2    | 037      | 2026-12-18 | —            | —                 |
-| 3    | 038, 039 | —          | —            | —                 |
+| 3    | 038, 039 | 2026-12-18 | —            | —                 |
 
 ## 3. Grafo de dependências
 
@@ -40,9 +40,13 @@ Estados: `pendente | executando | mesclada | bloqueada | falhou | pulada`.
 - 2026-12-18 — [036] concluído: RESULTADO ok, commits `e27269b` e `5a2d246` (CA5 parcial: 60 fps não medido; colisão de rotas amostrada).
 - 2026-12-18 — onda 1 integrada: merge `a2bd3ad`, QA verde (lint, tipos, build, testes web 561, api 842, pr-qa 240, issue-agent 178); push bloqueado pelo 403.
 - 2026-12-18 — [037] subagente lançado (background) no worktree `../almanac-spec-037`.
+- 2026-12-18 — [037] concluído: RESULTADO ok, commit `cc7ee73`.
+- 2026-12-18 — onda 2 integrada: merge `e6900ce`, QA verde (web 580, api 842, pr-qa 240, issue-agent 178); push bloqueado pelo 403.
+- 2026-12-18 — [038] e [039] subagentes lançados (background) em `../almanac-spec-038` e `../almanac-spec-039`.
 
 ## 5. Resultado consolidado
 
 | Spec | Resultado | Commit da spec       | Merge     | QA    | Bloqueios            |
 | ---- | --------- | -------------------- | --------- | ----- | -------------------- |
 | 036  | ok        | `e27269b`, `5a2d246` | `a2bd3ad` | verde | CA5 (60 fps) parcial |
+| 037  | ok        | `cc7ee73`            | `e6900ce` | verde | nenhum               |
