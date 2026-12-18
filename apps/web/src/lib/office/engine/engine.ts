@@ -46,6 +46,7 @@ import { Palette, type SceneTheme } from "./materials";
 import { OfficeMaterials } from "./office-materials";
 import { KIT_MODELS } from "../scene-plan";
 import { MotionSystem } from "./motion-system";
+import { PlayProps } from "./play-props";
 import { PersonAssets } from "./person-assets";
 import { PersonKit, PersonRig } from "./person-rig";
 import { SleepZzz } from "./sleep-zzz";
@@ -127,6 +128,7 @@ export class OfficeEngine {
   private layout: OfficeLayout = buildLayout(0);
   private furniture: Furniture | null = null;
   private readonly motion: MotionSystem;
+  private readonly play: PlayProps;
   private reduced = false;
   private readonly zzz: SleepZzz;
   private readonly assets = new PersonAssets();
@@ -186,6 +188,7 @@ export class OfficeEngine {
     this.motion = new MotionSystem(this.rigs, opts.labels, (id) =>
       this.slots.get(id),
     );
+    this.play = new PlayProps(this.rigs, this.motion.matches);
     this.kit = new PersonKit(this.preset.detail, this.assets);
     // The people files load on demand, here, and only with the office chunk (spec 030).
     void this.assets.load();
@@ -197,6 +200,7 @@ export class OfficeEngine {
     this.scene.environment = this.env;
 
     this.scene.add(this.hemi, this.sun, this.sun.target, this.layers.overlay);
+    this.scene.add(this.play.group);
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.04;
     this.sun.shadow.radius = 3;
@@ -361,6 +365,7 @@ export class OfficeEngine {
     this.kitLibrary = null;
     this.office.dispose();
     this.motion.dispose();
+    this.play.dispose();
     this.kit.dispose();
     this.assets.dispose();
     this.palette.dispose();
@@ -427,6 +432,7 @@ export class OfficeEngine {
     this.buildFurnitureGroup();
     this.rig.setLayout(this.layout, first);
     this.motion.setLayout(this.layout);
+    this.play.setLayout(this.layout);
     this.fitSun();
     for (const rig of this.rigs.values()) {
       const slot = this.slots.get(rig.model.id);
@@ -655,6 +661,7 @@ export class OfficeEngine {
     this.motion.step(dt, this.time);
     this.ambient.update(this.time, this.reduced || !this.preset.ambient);
     for (const rig of [...this.rigs.values()]) rig.update(dt, this.time);
+    this.play.update(this.time, this.reduced);
     this.syncSleep();
     for (const hook of this.hooks) hook(dt, this.time);
     this.updateRings();

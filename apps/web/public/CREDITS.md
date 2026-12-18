@@ -90,3 +90,11 @@ file or credit: the ping-pong table, the foosball table, the pool table, the
 console, the paddles, the pool balls, the plates, cups and bowl, and the picture
 on the television (a retro game drawn on a canvas, `engine/textures.ts`). No
 asset was downloaded for this spec.
+
+## Games (spec 038)
+
+The things that move in the games of the game room (the ping-pong ball and paddles,
+the foosball ball and sliding rods, the pool cue and white ball, the video game pads)
+are **built in code** in `apps/web/src/lib/office/engine/play-props.ts`, and the
+poses of the players are small bone rotations over the clips already credited above
+(`engine/play-poses.ts`). No asset was added or downloaded for this spec.

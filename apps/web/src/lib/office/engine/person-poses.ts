@@ -1,4 +1,5 @@
 import type { PoseId } from "../appearance";
+import { PLAY_POSES, type PlayPoseId } from "./play-poses";
 
 /**
  * How a person acts out each state (spec 030, CA3). The pack has no typing or
@@ -288,7 +289,7 @@ export const POSES: Record<PoseId, PoseSpec> = {
 };
 
 /** A pose of the idle routine (spec 037), on top of the ones of the states. */
-export type ActivityPoseId = "nap" | "eat" | "sip";
+export type ActivityPoseId = "nap" | "eat" | "sip" | PlayPoseId;
 export type PoseKey = PoseId | ActivityPoseId;
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
@@ -385,6 +386,8 @@ export const ACTIVITY_POSES: Record<ActivityPoseId, PoseSpec> = {
   nap: POSES.sleep,
   eat: EAT,
   sip: SIP,
+  // The games of the game room (spec 038).
+  ...PLAY_POSES,
 };
 
 export const poseSpecOf = (pose: PoseKey): PoseSpec =>

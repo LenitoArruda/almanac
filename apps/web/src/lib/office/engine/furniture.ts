@@ -688,7 +688,6 @@ export function buildFurniture(
           [0.052, 0.03],
           [0.052, -0.03],
           [0.104, 0],
-          [-0.5, 0],
         ].forEach(([dx, dz], i) => {
           bin.add(
             sphere(0.026),
