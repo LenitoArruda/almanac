@@ -2,6 +2,10 @@ import { ArrowLeft, Maximize, Minimize, Plus } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { AgentDetailPanel } from "@/components/office/agent-detail-panel";
+import {
+  PromptSessions,
+  usePromptHosts,
+} from "@/components/office/agent-prompt-dock";
 import { ConnectionIndicator } from "@/components/live/connection-indicator";
 import { LiveAgentRow } from "@/components/live/live-agent-row";
 import { ErrorState } from "@/components/layout/states";
@@ -123,6 +127,10 @@ export function OfficePage() {
   };
 
   const selectedId = selected?.id ?? null;
+  const promptHosts = usePromptHosts(
+    selectedId,
+    rows.map((r) => r.agent.id),
+  );
   const close = () => setSelected(null);
 
   // After the panel closes, give the keyboard back to the control that opened it (the list's
@@ -141,7 +149,20 @@ export function OfficePage() {
   useEffect(() => {
     if (!selectedId) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSelected(null);
+      if (e.key === "Escape") {
+        // Esc leaves the prompt field first; the next Esc closes the panel (spec 032, CA6).
+        const field = e.target;
+        if (
+          field instanceof HTMLElement &&
+          field.closest("[data-office-panel]") &&
+          (field instanceof HTMLTextAreaElement ||
+            field instanceof HTMLInputElement)
+        ) {
+          field.blur();
+          return;
+        }
+        setSelected(null);
+      }
     };
     const onPointer = (e: PointerEvent) => {
       const target = e.target;
@@ -303,9 +324,15 @@ export function OfficePage() {
           data-office-panel=""
           className="absolute top-16 right-3 bottom-3 z-30 flex w-[min(26rem,calc(100vw-1.5rem))] flex-col"
         >
-          <AgentDetailPanel row={selectedRow} rows={rows} onClose={close} />
+          <AgentDetailPanel
+            row={selectedRow}
+            rows={rows}
+            onClose={close}
+            promptHost={promptHosts.selectedHost}
+          />
         </div>
       ) : null}
+      <PromptSessions hosts={promptHosts} />
     </div>
   );
 }
