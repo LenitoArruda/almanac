@@ -18,11 +18,11 @@
 
 ## 2. Ondas
 
-| Onda | Specs         | Lançada em | Concluída em | Merge/push                           |
-| ---- | ------------- | ---------- | ------------ | ------------------------------------ |
-| 1A   | 032           | hoje       | hoje         | merge `008a3d1`; push pendente (403) |
-| 1B   | 030, 031      | —          | —            | —                                    |
-| 2    | 033, 034, 035 | —          | —            | —                                    |
+| Onda | Specs         | Lançada em  | Concluída em | Merge/push                           |
+| ---- | ------------- | ----------- | ------------ | ------------------------------------ |
+| 1A   | 032           | hoje        | hoje         | merge `008a3d1`; push pendente (403) |
+| 1B   | 030, 031      | 030 lançada | —            | —                                    |
+| 2    | 033, 034, 035 | —           | —            | —                                    |
 
 A onda 1 foi dividida em lotes: subagentes em segundo plano não baixam arquivos, e a 030 e a 031 dependem de pacotes CC0 que precisam estar em disco antes. A 032 não depende deles e começa já. A 033 depende da 032 e só entra depois do merge dela.
 
@@ -45,6 +45,10 @@ A onda 1 foi dividida em lotes: subagentes em segundo plano não baixam arquivos
 - [032] concluído: RESULTADO ok, commit `ddaea16`; merge `008a3d1`; QA verde (lint, tipos, build; api 842, web 334).
 - Falta registrar em ARCHITECTURE.md e BUSINESS.md que o escritório executa agentes pelo painel (adiado para evitar conflito com 030/031).
 - Download dos pacotes CC0 autorizado pelo usuário; o navegador iniciou o salvamento e aguarda o usuário salvar o arquivo.
+
+- Pacotes CC0 baixados com autorização: Quaternius Universal Base Characters e Animation Library (standard), commit `870c401`.
+- [030] subagente lançado (background) no worktree ../almanac-spec-030.
+- [031] aguardando o Kenney Furniture Kit (download autorizado; usuário precisa salvar o arquivo).
 
 ## 5. Resultado consolidado
 
