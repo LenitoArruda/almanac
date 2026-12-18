@@ -165,6 +165,23 @@ function distancesTo(graph: RouteGraph, goal: number) {
   return { best, next };
 }
 
+/** The nodes to walk through from `from` to `to`, `from` first (empty when unreachable). */
+export function routeBetween(
+  graph: RouteGraph,
+  from: number,
+  to: number,
+): number[] {
+  const { next } = distancesTo(graph, to);
+  const route = [from];
+  let current = from;
+  while (current !== to) {
+    current = next[current] ?? -1;
+    if (current < 0) return [];
+    route.push(current);
+  }
+  return route;
+}
+
 /** A robot on the network: standing at a node, walking between two, or off the network. */
 export type Walker = {
   x: number;

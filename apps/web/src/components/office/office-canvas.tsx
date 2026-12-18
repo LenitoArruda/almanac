@@ -5,6 +5,7 @@ import type { OfficeQuality } from "@/hooks/office";
 import { usePrefersReducedMotion } from "@/hooks/reduced-motion";
 import type { ChainLink } from "@/lib/live-agents";
 import type { PulseFeed } from "@/lib/office/chain";
+import { tripOf } from "@/lib/office/chain-walk";
 import { ChainLines } from "@/lib/office/engine/chain-lines";
 import { OfficeEngine } from "@/lib/office/engine/engine";
 import type { SceneTheme } from "@/lib/office/engine/materials";
@@ -101,6 +102,15 @@ export default function OfficeCanvas({
     // Created once per engine and feed; links, selection and theme go through the effects below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pulseFeed]);
+
+  // The people walk the triggers too (spec 034).
+  useEffect(
+    () =>
+      pulseFeed.subscribe((pulse) =>
+        engineRef.current?.walkChain(tripOf(pulse, 0)),
+      ),
+    [pulseFeed],
+  );
 
   useEffect(() => {
     chainRef.current?.setLinks(chainLinks);

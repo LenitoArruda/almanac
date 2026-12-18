@@ -2,9 +2,22 @@ import type { Camera } from "three";
 import type { OfficeLayout } from "../layout";
 import type { MotionIntent } from "../motion";
 import {
+  REDUCED_EMPHASIS_SECONDS,
+  MAX_ACTIVE_TRIPS,
+  SPOT_WAIT_SECONDS,
+  planTrip,
+  startErrand,
+  stepErrand,
+  tripSpeed,
+  TripQueue,
+  type Errand,
+  type Trip,
+} from "../chain-walk";
+import {
   advance,
   buildGraph,
   retarget,
+  routeLength,
   walkerAt,
   walkerFree,
   WALK_SPEED,
@@ -28,6 +41,12 @@ type Mover = {
   goal: number;
   /** The spot of its station, once it has one. */
   spot: number | null;
+  /** The chain trip being walked now (spec 034), if any. */
+  errand: Errand | null;
+  /** Pace in scene units per second; faster on long chain trips. */
+  speed: number;
+  /** The errand just ended: the walk home is brisk too. */
+  hurry: boolean;
 };
 
 const SHARED = ["tools", "manager"] as const;
@@ -51,6 +70,11 @@ export class MotionSystem {
   };
   private reduced = false;
   private dirty = true;
+  private clock = 0;
+  /** Chain triggers waiting for their origin to be free (spec 034). */
+  private readonly trips = new TripQueue();
+  /** Reduced motion: who is highlighted, until when (scene seconds). */
+  private readonly emphasis = new Map<string, number>();
 
   constructor(
     private readonly rigs: ReadonlyMap<string, PersonRig>,
@@ -70,8 +94,27 @@ export class MotionSystem {
       mover.walker = walkerFree(w.x, w.z, w.heading);
       mover.goal = -1;
       mover.spot = null;
+      mover.errand = null;
+      mover.rig.gesture = "none";
     }
+    this.trips.clear();
     this.dirty = true;
+  }
+
+  /**
+   * A chain trigger (spec 034): the person of the origin walks to the target and
+   * back, or, with reduced motion, both are only highlighted for a moment.
+   */
+  walkTrip(trip: Trip): void {
+    if (trip.originId === trip.targetId) return;
+    if (this.reduced) {
+      const until = this.clock + REDUCED_EMPHASIS_SECONDS;
+      for (const id of [trip.originId, trip.targetId]) {
+        if (this.movers.has(id)) this.emphasis.set(id, until);
+      }
+      return;
+    }
+    this.trips.push({ ...trip, at: this.clock });
   }
 
   setIntents(intents: ReadonlyMap<string, MotionIntent>): void {
@@ -89,6 +132,7 @@ export class MotionSystem {
       mover.rig.reduced = reduced;
       if (reduced) this.snapToDesk(id, mover);
     }
+    if (reduced) this.trips.clear();
     this.dirty = true;
   }
 
@@ -98,7 +142,11 @@ export class MotionSystem {
     if (mover) {
       mover.rig.moving = false;
       mover.rig.steered = false;
+      mover.rig.gesture = "none";
+      mover.rig.emphasis = 0;
     }
+    this.trips.forget(id);
+    this.emphasis.delete(id);
     this.movers.delete(id);
     for (const kind of SHARED) this.spots[kind].delete(id);
     this.bubbles.remove(id);
@@ -108,8 +156,10 @@ export class MotionSystem {
     const graph = this.graph;
     const layout = this.layout;
     if (!graph || !layout) return;
+    this.clock = time;
     this.sync(time);
     this.settle(time);
+    this.runErrands(graph, time);
     if (this.dirty) this.plan(graph, layout);
     for (const mover of this.movers.values()) {
       const w = mover.walker;
@@ -117,10 +167,14 @@ export class MotionSystem {
         mover.rig.moving = false;
         continue;
       }
-      const moved = advance(graph, w, WALK_SPEED * dt);
+      const moved = advance(graph, w, mover.speed * dt);
+      if (!moved && w.route.length === 0 && !mover.errand)
+        mover.speed = WALK_SPEED;
       mover.rig.root.position.set(w.x, 0, w.z);
       mover.rig.moving = moved;
-      mover.rig.heading = moved ? w.heading : this.restHeading(mover, layout);
+      mover.rig.heading = moved
+        ? w.heading
+        : (this.errandHeading(mover) ?? this.restHeading(mover, layout));
     }
   }
 
@@ -173,6 +227,9 @@ export class MotionSystem {
         wishSince: time,
         goal: seat,
         spot: null,
+        errand: null,
+        speed: WALK_SPEED,
+        hurry: false,
       });
       this.bubbles.set(id, this.intents.get(id)?.bubble ?? null);
       this.dirty = true;
@@ -223,7 +280,8 @@ export class MotionSystem {
     for (const [id, mover] of this.movers) {
       let goal: number | undefined;
       mover.spot = null;
-      if (mover.station !== "desk") {
+      if (mover.errand) goal = mover.errand.plan.stop;
+      else if (mover.station !== "desk") {
         const spot = this.spots[mover.station].get(id);
         if (spot !== undefined) {
           mover.spot = spot;
@@ -237,6 +295,12 @@ export class MotionSystem {
       }
       if (goal === undefined || goal === mover.goal) continue;
       mover.goal = goal;
+      if (mover.hurry) {
+        mover.hurry = false;
+        const from = mover.walker.at ?? mover.walker.last;
+        if (from !== null)
+          mover.speed = tripSpeed(routeLength(graph, from, goal));
+      }
       retarget(graph, mover.walker, goal);
     }
   }
@@ -254,6 +318,81 @@ export class MotionSystem {
     mover.station = "desk";
     mover.goal = seat;
     mover.spot = null;
+    mover.errand = null;
+    mover.rig.gesture = "none";
+  }
+
+  /** Walks the chain trips (spec 034): starts the waiting ones, steps the running ones. */
+  private runErrands(graph: RouteGraph, time: number): void {
+    for (const [id, until] of this.emphasis) {
+      const mover = this.movers.get(id);
+      if (mover) mover.rig.emphasis = until > time ? 1 : 0;
+      if (until <= time) this.emphasis.delete(id);
+    }
+    if (this.reduced) return;
+    this.trips.expire(time);
+    const taken = new Set<number>();
+    let active = 0;
+    for (const mover of this.movers.values()) {
+      const errand = mover.errand;
+      if (!errand) continue;
+      const arrived =
+        mover.walker.route.length === 0 && mover.walker.at === errand.plan.stop;
+      const gone = !this.movers.has(errand.trip.targetId);
+      const phase = stepErrand(errand, arrived, gone, time);
+      if (phase === "done") {
+        mover.errand = null;
+        mover.rig.gesture = "none";
+        mover.hurry = true;
+        this.dirty = true;
+        continue;
+      }
+      mover.rig.gesture = phase === "gesture" ? errand.plan.gesture : "none";
+      taken.add(errand.plan.stop);
+      active += 1;
+    }
+    for (const trip of this.trips.heads()) {
+      const origin = this.movers.get(trip.originId);
+      const slot = this.deskSeat(trip.targetId);
+      const seat = slot === undefined ? undefined : graph.seats[slot];
+      if (!origin || !this.movers.has(trip.targetId) || seat === undefined) {
+        this.trips.remove(trip);
+        continue;
+      }
+      const w = origin.walker;
+      // Busy with another walk: this one goes in right after it, from where it ends (CA5).
+      if (origin.errand || w.route.length > 0 || w.at === null) continue;
+      if (active >= MAX_ACTIVE_TRIPS) break;
+      const patient = time - trip.at >= SPOT_WAIT_SECONDS;
+      // Someone standing at the origin's own chair side blocks its way out.
+      const boxedIn = (graph.adj[w.at] ?? []).some((e) => taken.has(e.to));
+      if (boxedIn && !patient) continue;
+      const plan = planTrip(
+        graph,
+        w.at,
+        seat,
+        trip.reaches,
+        patient ? new Set() : taken,
+      );
+      if (!plan) continue;
+      this.trips.remove(trip);
+      origin.errand = startErrand(trip, plan);
+      origin.speed = tripSpeed(routeLength(graph, w.at, plan.stop));
+      taken.add(plan.stop);
+      active += 1;
+      this.dirty = true;
+    }
+  }
+
+  /** While handing over (or being refused) a person faces the target's person. */
+  private errandHeading(mover: Mover): number | null {
+    const errand = mover.errand;
+    if (!errand || errand.phase !== "gesture") return null;
+    const target = this.movers.get(errand.trip.targetId)?.walker;
+    if (!target) return null;
+    const dx = target.x - mover.walker.x;
+    const dz = target.z - mover.walker.z;
+    return Math.hypot(dx, dz) > 0.05 ? Math.atan2(dx, dz) : null;
   }
 
   /** The way a robot faces when it stands still: towards its desk, or the station's furniture. */
