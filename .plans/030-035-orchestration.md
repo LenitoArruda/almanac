@@ -18,11 +18,11 @@
 
 ## 2. Ondas
 
-| Onda | Specs         | Lançada em | Concluída em | Merge/push |
-| ---- | ------------- | ---------- | ------------ | ---------- |
-| 1A   | 032           | hoje       | —            | —          |
-| 1B   | 030, 031      | —          | —            | —          |
-| 2    | 033, 034, 035 | —          | —            | —          |
+| Onda | Specs         | Lançada em | Concluída em | Merge/push                           |
+| ---- | ------------- | ---------- | ------------ | ------------------------------------ |
+| 1A   | 032           | hoje       | hoje         | merge `008a3d1`; push pendente (403) |
+| 1B   | 030, 031      | —          | —            | —                                    |
+| 2    | 033, 034, 035 | —          | —            | —                                    |
 
 A onda 1 foi dividida em lotes: subagentes em segundo plano não baixam arquivos, e a 030 e a 031 dependem de pacotes CC0 que precisam estar em disco antes. A 032 não depende deles e começa já. A 033 depende da 032 e só entra depois do merge dela.
 
@@ -41,6 +41,10 @@ A onda 1 foi dividida em lotes: subagentes em segundo plano não baixam arquivos
 - Decisões do orquestrador: integrar em feat/rag-ingestion; infra com docker compose (já no ar); git direto; push bloqueado por 403 (pendente desde a orquestração anterior).
 - [032] subagente lançado em segundo plano (lote 1A).
 - [030, 031] aguardando os pacotes CC0 em disco (download depende do OK do usuário).
+
+- [032] concluído: RESULTADO ok, commit `ddaea16`; merge `008a3d1`; QA verde (lint, tipos, build; api 842, web 334).
+- Falta registrar em ARCHITECTURE.md e BUSINESS.md que o escritório executa agentes pelo painel (adiado para evitar conflito com 030/031).
+- Download dos pacotes CC0 autorizado pelo usuário; o navegador iniciou o salvamento e aguarda o usuário salvar o arquivo.
 
 ## 5. Resultado consolidado
 
