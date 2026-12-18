@@ -112,8 +112,7 @@ export async function loadKit(
   };
 }
 
-/** Where the engine finds the files, honouring the app's base path. */
+/** Where the engine finds the files (the app is served from the root, see `vite.config.ts`). */
 export function kitBaseUrl(): string {
-  const base = (import.meta.env.BASE_URL as string | undefined) ?? "/";
-  return `${base.endsWith("/") ? base : `${base}/`}office/furniture/`;
+  return "/office/furniture/";
 }

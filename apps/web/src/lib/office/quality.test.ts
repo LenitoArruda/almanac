@@ -92,3 +92,17 @@ describe("effectivePreset", () => {
     expect(lower("low")).toBe("low");
   });
 });
+
+describe("furniture detail (spec 031)", () => {
+  it("has a complete set of furniture at every level, more detail as the level rises", () => {
+    expect(PRESETS.low.props).toBe(1);
+    expect(PRESETS.medium.props).toBe(2);
+    expect(PRESETS.high.props).toBe(3);
+  });
+
+  it("keeps the ambient animation off only at the lowest level", () => {
+    expect(PRESETS.high.ambient).toBe(true);
+    expect(PRESETS.medium.ambient).toBe(true);
+    expect(PRESETS.low.ambient).toBe(false);
+  });
+});

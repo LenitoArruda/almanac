@@ -40,8 +40,12 @@ import {
 import { diffRobots, type RobotModel } from "../robots";
 import { CameraRig } from "./camera-rig";
 import { glyphPlateUrl } from "./glyphs";
+import { AmbientSystem } from "./ambient";
 import { buildFurniture, SEAT_OFFSET_Z, type Furniture } from "./furniture";
+import { kitBaseUrl, loadKit, type GltfLoadFn, type KitLibrary } from "./kit";
 import { Palette, type SceneTheme } from "./materials";
+import { OfficeMaterials } from "./office-materials";
+import { KIT_MODELS } from "../scene-plan";
 import { MotionSystem } from "./motion-system";
 import { RobotKit, RobotRig } from "./robot-rig";
 import { buildStationFurniture } from "./station-furniture";
@@ -66,6 +70,8 @@ export type EngineOptions = {
   }) => void;
   /** The automatic mode lowered the level. */
   onAdapt?: (level: QualityLevel) => void;
+  /** Replaces the loader of the furniture models (tests); the default fetches the glTF files. */
+  loadModel?: GltfLoadFn;
 };
 
 export type FrameHook = (dt: number, time: number) => void;
@@ -100,6 +106,9 @@ export class OfficeEngine {
   private readonly scene = new Scene();
   private readonly rig: CameraRig;
   private readonly palette = new Palette();
+  private readonly office = new OfficeMaterials();
+  private readonly ambient = new AmbientSystem();
+  private kitLibrary: KitLibrary | null = null;
   private readonly sun = new DirectionalLight(0xffffff, 2);
   private readonly hemi = new HemisphereLight(0xdfeaff, 0x806040, 0.4);
   private readonly selRing: Mesh;
@@ -197,9 +206,11 @@ export class OfficeEngine {
     this.scene.add(this.selRing, this.hoverRing);
 
     this.palette.setTheme(this.theme);
+    this.office.setTheme(this.theme);
     this.applyTheme();
     this.rebuildFurniture(true);
     this.applyPreset();
+    void this.loadFurniture();
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(opts.container);
@@ -278,6 +289,8 @@ export class OfficeEngine {
     if (theme === this.theme) return;
     this.theme = theme;
     this.palette.setTheme(theme);
+    this.office.setTheme(theme);
+    this.furniture?.setTheme(theme);
     this.applyTheme();
     this.refreshMaterials();
   }
@@ -332,6 +345,9 @@ export class OfficeEngine {
     for (const id of [...this.labels.keys()]) this.removeLabel(id);
     this.furniture?.group.removeFromParent();
     this.furniture?.dispose();
+    this.kitLibrary?.dispose();
+    this.kitLibrary = null;
+    this.office.dispose();
     this.motion.dispose();
     this.kit.dispose();
     this.palette.dispose();
@@ -378,7 +394,8 @@ export class OfficeEngine {
     if (!desk) return;
     const a = rig.model.appearance;
     desk.screen.emissive.setHex(a.color);
-    desk.screen.emissiveIntensity =
+    desk.bar.emissive.setHex(a.color);
+    desk.screen.emissiveIntensity = desk.bar.emissiveIntensity =
       a.pose === "sleep" ? 0.25 : a.active ? 1.8 : 0.9;
   }
 
@@ -386,6 +403,7 @@ export class OfficeEngine {
     const desk = this.furniture?.desks[slot];
     if (!desk) return;
     desk.screen.emissive.setHex(0x000000);
+    desk.bar.emissive.setHex(0x000000);
   }
 
   private rebuildFurniture(
@@ -393,14 +411,40 @@ export class OfficeEngine {
     agentCount = this.models.size,
   ): void {
     this.layout = buildLayout(agentCount);
+    this.buildFurnitureGroup();
+    this.rig.setLayout(this.layout, first);
+    this.motion.setLayout(this.layout);
+    this.fitSun();
+    for (const rig of this.rigs.values()) {
+      const slot = this.slots.get(rig.model.id);
+      if (slot !== undefined) this.place(rig, slot);
+      this.syncDesk(rig);
+    }
+  }
+
+  /**
+   * Builds the furniture for the current layout and puts it in the scene in
+   * place of the old one. The pieces come from the loaded kit, or are
+   * procedural while it loads or when it could not load (CA6).
+   */
+  private buildFurnitureGroup(): void {
     if (this.furniture) {
       this.furniture.group.removeFromParent();
       this.furniture.dispose();
     }
+    const base = buildFurniture(this.layout, this.palette, this.office, {
+      kit: this.kitLibrary,
+      level: this.preset.props,
+    });
     // The shared stations (spec 028) live in the same group, so they come and go with the office.
-    const base = buildFurniture(this.layout, this.palette);
-    const stations = buildStationFurniture(this.layout.service, this.palette);
+    const stations = buildStationFurniture(
+      this.layout.service,
+      this.palette,
+      this.office,
+      base.ambient,
+    );
     base.group.add(stations.group);
+    base.setTheme(this.theme);
     this.furniture = {
       ...base,
       dispose: () => {
@@ -409,13 +453,34 @@ export class OfficeEngine {
       },
     };
     this.scene.add(this.furniture.group);
-    this.rig.setLayout(this.layout, first);
-    this.motion.setLayout(this.layout);
-    this.fitSun();
-    for (const rig of this.rigs.values()) {
-      const slot = this.slots.get(rig.model.id);
-      if (slot !== undefined) this.place(rig, slot);
-      this.syncDesk(rig);
+    this.ambient.setTargets(base.ambient);
+  }
+
+  /** Swaps only the furniture (same layout): routes and camera stay as they are, and screens are re-tinted. */
+  private swapFurniture(): void {
+    this.buildFurnitureGroup();
+    for (const rig of this.rigs.values()) this.syncDesk(rig);
+  }
+
+  /**
+   * Loads the furniture models in the background. The scene is already drawn
+   * with procedural pieces, so a slow or failed load changes nothing visible
+   * (CA6); when it succeeds the furniture is swapped for the detailed one.
+   */
+  private async loadFurniture(): Promise<void> {
+    try {
+      const library = await loadKit(KIT_MODELS, {
+        baseUrl: kitBaseUrl(),
+        load: this.opts.loadModel,
+      });
+      if (this.disposed || library.size === 0) {
+        library.dispose();
+        return;
+      }
+      this.kitLibrary = library;
+      this.swapFurniture();
+    } catch {
+      // The procedural furniture stays.
     }
   }
 
@@ -459,6 +524,7 @@ export class OfficeEngine {
 
   private refreshMaterials(): void {
     for (const m of this.palette.all() as Material[]) m.needsUpdate = true;
+    for (const m of this.office.all()) m.needsUpdate = true;
   }
 
   // ---- quality ------------------------------------------------------------
@@ -466,6 +532,7 @@ export class OfficeEngine {
   private applyPreset(): void {
     const preset = effectivePreset(this.level, this.models.size);
     const detailChanged = preset.detail !== this.kit.detail;
+    const propsChanged = preset.props !== this.preset.props;
     this.preset = preset;
     this.renderer.setPixelRatio(
       Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio),
@@ -480,6 +547,7 @@ export class OfficeEngine {
     this.palette.setReflections(preset.reflections);
     this.refreshMaterials();
     if (detailChanged) this.rebuildRobots();
+    if (propsChanged && this.furniture) this.swapFurniture();
     this.rebuildPost();
     this.resize();
   }
@@ -572,6 +640,7 @@ export class OfficeEngine {
 
     this.rig.update(dt);
     this.motion.step(dt, this.time);
+    this.ambient.update(this.time, this.reduced || !this.preset.ambient);
     for (const rig of [...this.rigs.values()]) rig.update(dt, this.time);
     for (const hook of this.hooks) hook(dt, this.time);
     this.updateRings();
