@@ -3,7 +3,7 @@
 > **Range:** 030-035
 > **Criado em:** 2026-12-17
 > **Branch base:** feat/rag-ingestion @ 5cb9c0e
-> **Status:** running
+> **Status:** done (integração local; push pendente)
 
 ## 1. Specs do range
 
@@ -55,7 +55,19 @@ A onda 1 foi dividida em lotes: subagentes em segundo plano não baixam arquivos
 - Onda 1B integrada: merges sem conflito de código (só README e CREDITS), QA verde (lint, tipos, build; api 842, web 440, pr-qa 240; e2e 7/7); docs `1cbe26c`; worktrees removidos.
 - Onda 2 lançada: [033], [034], [035] em paralelo, cada um no seu worktree.
 
+- [033] ok `6169d94`; [034] ok `43f6205`; [035] ok `acd328b`. Onda 2 integrada: merges com conflito só em README (resolvido), QA verde (lint, tipos, build; api 842, web 478, pr-qa 240, issue-agent 178; e2e 7/7); three.js fora do bundle principal.
+- Pendências: QA visual no navegador (033, 034, 035, e o conjunto), 60 fps em hardware real, push (403).
+
 ## 5. Resultado consolidado
 
 | Spec | Resultado | Commit da spec | Merge | QA  | Bloqueios |
 | ---- | --------- | -------------- | ----- | --- | --------- |
+
+| Spec | Resultado | Commit da spec | Merge     | QA    | Bloqueios |
+| ---- | --------- | -------------- | --------- | ----- | --------- |
+| 030  | ok        | `b74ee78`      | `a1de33d` | verde | —         |
+| 031  | ok        | `118c008`      | `a1de33d` | verde | —         |
+| 032  | ok        | `ddaea16`      | `008a3d1` | verde | —         |
+| 033  | ok        | `6169d94`      | `f536387` | verde | —         |
+| 034  | ok        | `43f6205`      | `75fca75` | verde | —         |
+| 035  | ok        | `acd328b`      | `52306b8` | verde | —         |
