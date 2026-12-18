@@ -18,6 +18,7 @@ import { ChainPulseTracker, PulseFeed } from "@/lib/office/chain";
 import { buildMotion } from "@/lib/office/motion";
 import { buildRobots } from "@/lib/office/robots";
 import { QUALITY_LABEL, type QualityChoice } from "@/lib/office/quality";
+import { clearHandoff, peekHandoff } from "@/lib/office/open-in-3d";
 import { isWebGLAvailable } from "@/lib/office/webgl";
 
 /** Three.js and the engine live in this chunk, fetched only when the page needs a scene. */
@@ -96,6 +97,11 @@ export function OfficePage() {
   const [params] = useSearchParams();
   const [webgl, setWebgl] = useState(() => isWebGLAvailable());
   const [selected, setSelected] = useState<Selection | null>(null);
+  // Spec 033: `?agent=` selects an agent once the list is known; a prompt handed over by the
+  // agent page runs in that agent's panel, once. Unknown and foreign ids look the same (spec 016).
+  const requestedId = params.get("agent");
+  const [handoff, setHandoff] = useState(() => peekHandoff(requestedId));
+  const [linkHandled, setLinkHandled] = useState(false);
   const [removedNotice, setRemovedNotice] = useState<string | null>(null);
 
   const robots = useMemo(() => buildRobots(rows), [rows]);
@@ -104,6 +110,15 @@ export function OfficePage() {
     ? rows.find((r) => r.agent.id === selected.id)
     : undefined;
 
+  if (requestedId && !linkHandled && status === "ready") {
+    setLinkHandled(true);
+    const row = rows.find((r) => r.agent.id === requestedId);
+    if (row) setSelected({ id: requestedId, name: row.agent.name });
+    else {
+      setHandoff(null);
+      setRemovedNotice("That agent is not available.");
+    }
+  }
   // The selected agent was removed: close the panel and say so (CA7).
   if (selected && status === "ready" && !selectedRow) {
     setSelected(null);
@@ -113,6 +128,9 @@ export function OfficePage() {
   if (selected && selectedRow && selectedRow.agent.name !== selected.name) {
     setSelected({ id: selected.id, name: selectedRow.agent.name });
   }
+
+  // The stored prompt is consumed on arrival, so a reload or a history step never reruns it.
+  useEffect(() => clearHandoff(), []);
 
   useEffect(() => {
     if (!removedNotice) return;
@@ -332,7 +350,18 @@ export function OfficePage() {
           />
         </div>
       ) : null}
-      <PromptSessions hosts={promptHosts} />
+      <PromptSessions
+        hosts={promptHosts}
+        autoRun={
+          handoff
+            ? {
+                agentId: handoff.agentId,
+                input: handoff.input,
+                onStarted: () => setHandoff(null),
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }

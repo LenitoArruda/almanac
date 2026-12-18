@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AgentRunPanel } from "@/components/agents/agent-run-panel";
+import {
+  AgentRunPanel,
+  type AutoRun,
+} from "@/components/agents/agent-run-panel";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAgent } from "@/hooks/agents";
 
@@ -47,7 +50,7 @@ export function usePromptHosts(
   };
 }
 
-function Session({ agentId }: { agentId: string }) {
+function Session({ agentId, autoRun }: { agentId: string; autoRun?: AutoRun }) {
   const agent = useAgent(agentId);
   if (agent.isPending) return <Skeleton className="h-24 w-full" />;
   if (agent.isError)
@@ -56,15 +59,29 @@ function Session({ agentId }: { agentId: string }) {
         The agent could not be loaded, so it cannot run from here.
       </p>
     );
-  return <AgentRunPanel agent={agent.data} />;
+  return <AgentRunPanel agent={agent.data} autoRun={autoRun} />;
 }
 
 /** Keeps every opened agent's run panel mounted, outside the details panel. */
-export function PromptSessions({ hosts }: { hosts: PromptHosts }) {
+export function PromptSessions({
+  hosts,
+  autoRun,
+}: {
+  hosts: PromptHosts;
+  /** A prompt handed over from the agent page (spec 033), for that agent only. */
+  autoRun?: AutoRun & { agentId: string };
+}) {
   return (
     <>
       {[...hosts.hostsById].map(([id, host]) =>
-        createPortal(<Session agentId={id} />, host, id),
+        createPortal(
+          <Session
+            agentId={id}
+            autoRun={autoRun?.agentId === id ? autoRun : undefined}
+          />,
+          host,
+          id,
+        ),
       )}
     </>
   );

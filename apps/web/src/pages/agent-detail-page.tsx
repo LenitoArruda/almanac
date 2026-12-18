@@ -1,5 +1,6 @@
 import { Pencil } from "lucide-react";
-import { Link, useParams } from "react-router";
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router";
 import { AgentMemorySection } from "@/components/agents/agent-memory-section";
 import { AgentRunPanel } from "@/components/agents/agent-run-panel";
 import { AgentToolsSection } from "@/components/agents/agent-tools-section";
@@ -19,11 +20,21 @@ import { Hint } from "@/components/ui/field";
 import { useAgent, useAgents } from "@/hooks/agents";
 import { ApiError } from "@/lib/api/client";
 import { formatDateTime, isUuid } from "@/lib/format";
+import {
+  officeLink,
+  readOpenIn3d,
+  stashHandoff,
+  writeOpenIn3d,
+} from "@/lib/office/open-in-3d";
+import { isWebGLAvailable } from "@/lib/office/webgl";
 
 export function AgentDetailPage() {
   const { id } = useParams();
   const { data: agent, isPending, error, refetch } = useAgent(id);
   const { data: agents } = useAgents();
+  const navigate = useNavigate();
+  const [openIn3d, setOpenIn3d] = useState(readOpenIn3d);
+  const [webgl] = useState(isWebGLAvailable);
 
   if (!id || !isUuid(id)) return <NotFoundState />;
   if (error instanceof ApiError && error.status === 404)
@@ -206,7 +217,25 @@ export function AgentDetailPage() {
                 Run agent
               </h2>
               {/* Keyed by agent so the prompt and output never leak between agents. */}
-              <AgentRunPanel key={agent.id} agent={agent} />
+              <AgentRunPanel
+                key={agent.id}
+                agent={agent}
+                openIn3d={{
+                  enabled: openIn3d,
+                  available: webgl,
+                  onChange: (on) => {
+                    setOpenIn3d(on);
+                    writeOpenIn3d(on);
+                  },
+                  // The prompt rides in session storage, never in the URL (spec 033).
+                  onOpen: (input) => {
+                    if (!stashHandoff({ agentId: agent.id, input }))
+                      return false;
+                    void navigate(officeLink(agent.id));
+                    return true;
+                  },
+                }}
+              />
             </section>
           )}
 
