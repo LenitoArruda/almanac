@@ -20,7 +20,7 @@
 
 | Onda | Specs         | Lançada em | Concluída em | Merge/push |
 | ---- | ------------- | ---------- | ------------ | ---------- |
-| 1A   | 032           | —          | —            | —          |
+| 1A   | 032           | hoje       | —            | —          |
 | 1B   | 030, 031      | —          | —            | —          |
 | 2    | 033, 034, 035 | —          | —            | —          |
 
@@ -39,6 +39,8 @@ A onda 1 foi dividida em lotes: subagentes em segundo plano não baixam arquivos
 
 - Specs 030-035 aprovadas pelo usuário no chat; commit `5cb9c0e`.
 - Decisões do orquestrador: integrar em feat/rag-ingestion; infra com docker compose (já no ar); git direto; push bloqueado por 403 (pendente desde a orquestração anterior).
+- [032] subagente lançado em segundo plano (lote 1A).
+- [030, 031] aguardando os pacotes CC0 em disco (download depende do OK do usuário).
 
 ## 5. Resultado consolidado
 
