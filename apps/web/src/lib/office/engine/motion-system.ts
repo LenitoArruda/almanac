@@ -55,6 +55,7 @@ import {
   type RouteGraph,
   type Walker,
 } from "../routing";
+import { holdsDesk, newPhone, stepPhone, type PhoneState } from "../phone";
 import { assignSpots, settleStation, type StationWish } from "../stations";
 import { SpeechBubbles } from "./speech-bubble";
 import type { PersonRig } from "./person-rig";
@@ -117,6 +118,8 @@ export class MotionSystem {
   private occupancy: Occupancy = new Map();
   /** The games being played in the game room (spec 038); the engine draws their props from it. */
   readonly matches = new Matches();
+  /** The phone on the way back to the desk, per person (spec 039). */
+  private readonly phones = new Map<string, PhoneState>();
   private reduced = false;
   private dirty = true;
   private clock = 0;
@@ -141,7 +144,9 @@ export class MotionSystem {
     // The places of the activities changed too: every routine starts over from where its agent is.
     this.occupancy = new Map();
     this.matches.clear();
+    this.phones.clear();
     for (const mover of this.movers.values()) {
+      mover.rig.phone = false;
       mover.routine = null;
       mover.place = null;
       mover.game = null;
@@ -211,6 +216,8 @@ export class MotionSystem {
     }
     this.trips.forget(id);
     this.emphasis.delete(id);
+    this.phones.delete(id);
+    if (mover) mover.rig.phone = false;
     if (mover) this.clearActivity(mover.rig);
     if (mover) this.leaveGame(id, mover);
     releaseSpots(this.occupancy, id);
@@ -225,10 +232,12 @@ export class MotionSystem {
     if (!graph || !layout) return;
     this.clock = time;
     this.sync(time);
+    this.runPhones(graph, time);
     this.settle(time);
     this.runRoutines(graph, layout, time);
     this.animateGames(time);
     this.runErrands(graph, time);
+    this.showPhones();
     if (this.dirty) this.plan(graph, layout);
     for (const mover of this.movers.values()) {
       const w = mover.walker;
@@ -282,6 +291,7 @@ export class MotionSystem {
         rig.holding = old.holding;
         rig.playClock = old.playClock;
         rig.posture = old.posture;
+        rig.phone = old.phone;
         rig.steered = true;
         rig.reduced = this.reduced;
         rig.heading = known.walker.heading;
@@ -324,8 +334,12 @@ export class MotionSystem {
   private settle(time: number): void {
     for (const [id, mover] of this.movers) {
       const intent = this.intents.get(id);
+      // With the phone in hand (and a moment after sitting) the way to the desk comes first (spec 039).
+      const phone = this.phones.get(id);
       const wish: StationWish =
-        this.reduced || !intent ? "desk" : intent.station;
+        this.reduced || !intent || (phone && holdsDesk(phone, time))
+          ? "desk"
+          : intent.station;
       if (wish !== mover.wish) {
         mover.wish = wish;
         mover.wishSince = time;
@@ -402,6 +416,8 @@ export class MotionSystem {
     mover.spot = null;
     mover.errand = null;
     mover.rig.gesture = "none";
+    mover.rig.phone = false;
+    this.phones.delete(id);
   }
 
   /** Reduced motion: the person is put at its goal without walking there. */
@@ -479,6 +495,8 @@ export class MotionSystem {
         if (mover.routine) this.endRoutine(id, mover);
         continue;
       }
+      // Phone in hand: it is on the way to its desk, and the routine goes on from where it is once the phone is away (spec 039).
+      if (!mover.routine && this.phones.get(id)?.carrying) continue;
       const routine = (mover.routine ??= startRoutine(id, time));
       if (mover.errand) {
         // A chain trip comes first: it stands up and walks, then goes back to what it did.
@@ -745,6 +763,55 @@ export class MotionSystem {
             time - match.liveAt,
           );
       }
+    }
+  }
+
+  // ---- the phone on the way to the desk (spec 039) -----------------------------
+
+  /**
+   * Takes the phone out of whoever a run falls on while away from the desk, and puts
+   * it away on sitting down. A person asleep at the desk only wakes up (no phone).
+   * The places of the kitchen and the games are given up by `endRoutine` as soon as
+   * the run arrives (spec 037), whatever happens here.
+   */
+  private runPhones(graph: RouteGraph, time: number): void {
+    for (const [id, mover] of this.movers) {
+      const slot = this.deskSeat(id);
+      const seat = slot === undefined ? undefined : graph.seats[slot];
+      const w = mover.walker;
+      const atSeat =
+        seat !== undefined && w.route.length === 0 && w.at === seat;
+      let state = this.phones.get(id);
+      if (!state) this.phones.set(id, (state = newPhone()));
+      const activity = this.intents.get(id)?.activity ?? "sleep";
+      const event = stepPhone(state, {
+        now: time,
+        activity,
+        reduced: this.reduced,
+        atSeat,
+      });
+      if (event === "none") continue;
+      this.dirty = true;
+      if (event === "take" && !mover.errand) {
+        // The way home with the phone is an ordinary walk, never the brisk one of a trip.
+        mover.hurry = false;
+        mover.speed = WALK_SPEED;
+      } else if (event === "stow" && activity === "rotate" && !mover.routine) {
+        // The run is over on the way: the routine picks something now, from where it stands.
+        const routine = startRoutine(id, time);
+        routine.until = time;
+        mover.routine = routine;
+      }
+    }
+  }
+
+  /** What the rig shows: the phone in hand while on the way, but not during a chain trip (spec 034). */
+  private showPhones(): void {
+    for (const [id, mover] of this.movers) {
+      mover.rig.phone =
+        !this.reduced &&
+        !mover.errand &&
+        this.phones.get(id)?.carrying === true;
     }
   }
 

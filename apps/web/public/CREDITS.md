@@ -98,3 +98,7 @@ the foosball ball and sliding rods, the pool cue and white ball, the video game 
 are **built in code** in `apps/web/src/lib/office/engine/play-props.ts`, and the
 poses of the players are small bone rotations over the clips already credited above
 (`engine/play-poses.ts`). No asset was added or downloaded for this spec.
+
+## Phone (spec 039)
+
+The phone a person looks at on the way back to the desk is **built in code** (`engine/phone-prop.ts`): a dark box with a lit screen. No asset was downloaded.

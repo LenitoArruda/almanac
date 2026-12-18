@@ -309,6 +309,51 @@ describe("PersonRig with the files", () => {
   });
 });
 
+describe("PersonRig with the phone in hand (spec 039)", () => {
+  const held = (rig: PersonRig) =>
+    (rig as unknown as { heldPhone: { group: Group } }).heldPhone.group;
+
+  it("takes the phone out while it walks, keeps it at the hand and puts it away", () => {
+    for (const detail of [2, 1] as const) {
+      const assets = readyAssets();
+      const rig = new PersonRig(
+        model("p", "idle", "female"),
+        kit(assets, detail),
+      );
+      rig.steered = true;
+      for (let i = 0; i < 30; i++) rig.update(0.033, i * 0.033);
+      expect(held(rig).visible).toBe(false);
+      rig.phone = true;
+      rig.moving = true;
+      for (let i = 0; i < 60; i++) {
+        rig.root.position.z += 0.07;
+        rig.update(0.033, 1 + i * 0.033);
+      }
+      expect(held(rig).visible).toBe(true);
+      expect(held(rig).scale.x).toBeCloseTo(1, 1);
+      rig.phone = false;
+      rig.moving = false;
+      for (let i = 0; i < 60; i++) rig.update(0.033, 3 + i * 0.033);
+      expect(held(rig).visible).toBe(false);
+      rig.dispose();
+    }
+  });
+
+  it("shows no phone with reduced motion or during a gesture of a chain trip", () => {
+    const assets = readyAssets();
+    const rig = new PersonRig(model("p", "idle", "male"), kit(assets));
+    rig.phone = true;
+    rig.reduced = true;
+    for (let i = 0; i < 30; i++) rig.update(0.033, i * 0.033);
+    expect(held(rig).visible).toBe(false);
+    rig.reduced = false;
+    rig.gesture = "refuse";
+    for (let i = 0; i < 30; i++) rig.update(0.033, 1 + i * 0.033);
+    expect(held(rig).visible).toBe(false);
+    rig.dispose();
+  });
+});
+
 describe("PersonRig on the idle routine (spec 037)", () => {
   it("is asleep only at rest at the desk: napping on the routine or deactivated, never while walking", () => {
     const assets = readyAssets();
