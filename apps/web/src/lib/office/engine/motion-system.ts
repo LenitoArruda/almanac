@@ -13,11 +13,11 @@ import {
 } from "../routing";
 import { assignSpots, settleStation, type StationWish } from "../stations";
 import { SpeechBubbles } from "./speech-bubble";
-import type { RobotRig } from "./robot-rig";
+import type { PersonRig } from "./person-rig";
 
 /** What the system remembers about one robot; the rig itself can be rebuilt (quality change). */
 type Mover = {
-  rig: RobotRig;
+  rig: PersonRig;
   walker: Walker;
   /** The station the robot is at, or walking to. */
   station: StationWish;
@@ -53,7 +53,7 @@ export class MotionSystem {
   private dirty = true;
 
   constructor(
-    private readonly rigs: ReadonlyMap<string, RobotRig>,
+    private readonly rigs: ReadonlyMap<string, PersonRig>,
     labels: HTMLElement,
     private readonly deskSeat: (id: string) => number | undefined,
   ) {

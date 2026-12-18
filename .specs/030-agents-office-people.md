@@ -1,6 +1,6 @@
 # 030 - Pessoas no escritório 3D (substituem os robôs)
 
-- **Status:** approved
+- **Status:** done
 - **Data:** 2026-12-17
 - **Atualizado em:** 2026-12-17 (fatia 1 de 6 do épico "escritório 3D, rodada 2")
 - **Aprovação:** **aprovada pelo usuário no chat em 2026-12-17** (corte do épico, download de pacotes CC0 e execução com `orchestrate-me`).
@@ -37,15 +37,15 @@ Ao final desta entrega, cada agente aparece no escritório como **uma pessoa** (
 
 ## 4. Requisitos e critérios de aceite
 
-- [ ] **CA1:** dado a cena com N agentes, quando carrega, então cada agente é uma pessoa (nenhum robô aparece) com mesa própria, e há homens e mulheres entre elas quando N ≥ 4.
-- [ ] **CA2:** dado dois agentes diferentes, quando comparados, então a aparência (gênero, pele, cabelo, roupa) é perceptivelmente diferente na maioria dos pares e igual para o mesmo agente em cargas diferentes.
-- [ ] **CA3:** dado um agente em cada um dos estados do loop, ocioso e inativo, quando visto na cena, então a pose distingue os estados como os robôs distinguiam (digitando em ação, parado em ocioso, dormindo em inativo, reação visível em sucesso, falha e bloqueio).
-- [ ] **CA4:** dado a pessoa se deslocando entre estações (028), quando anda, então usa animação de caminhada sincronizada com a velocidade e mantém balão, nome e destaque acompanhando a cabeça.
-- [ ] **CA5:** dado um clique na pessoa, quando acerta o corpo ou a mesa, então o agente é selecionado e o painel de detalhes abre, como com o robô.
-- [ ] **CA6:** dado a rede lenta ou o arquivo de um modelo indisponível, quando a cena carrega, então a cena funciona com o substituto, sem erro na interface, e a pessoa aparece assim que o modelo chega.
-- [ ] **CA7:** dado 30 agentes, quando a cena roda nos níveis médio e baixo em notebook sem GPU dedicada (e no alto com GPU dedicada), então mantém 60 quadros por segundo (meta CA11 da 027).
-- [ ] **CA8:** dado `prefers-reduced-motion`, quando a cena roda, então as pessoas têm poses estáticas por estado, sem animação contínua (como na 028).
-- [ ] **CA9:** dado os arquivos baixados, quando se consulta `CREDITS.md`, então cada arquivo tem autor, fonte, licença e onde é usado, e a licença permite uso e redistribuição.
+- [x] **CA1:** dado a cena com N agentes, quando carrega, então cada agente é uma pessoa (nenhum robô aparece) com mesa própria, e há homens e mulheres entre elas quando N ≥ 4.
+- [x] **CA2:** dado dois agentes diferentes, quando comparados, então a aparência (gênero, pele, cabelo, roupa) é perceptivelmente diferente na maioria dos pares e igual para o mesmo agente em cargas diferentes.
+- [x] **CA3:** dado um agente em cada um dos estados do loop, ocioso e inativo, quando visto na cena, então a pose distingue os estados como os robôs distinguiam (digitando em ação, parado em ocioso, dormindo em inativo, reação visível em sucesso, falha e bloqueio).
+- [x] **CA4:** dado a pessoa se deslocando entre estações (028), quando anda, então usa animação de caminhada sincronizada com a velocidade e mantém balão, nome e destaque acompanhando a cabeça.
+- [x] **CA5:** dado um clique na pessoa, quando acerta o corpo ou a mesa, então o agente é selecionado e o painel de detalhes abre, como com o robô.
+- [x] **CA6:** dado a rede lenta ou o arquivo de um modelo indisponível, quando a cena carrega, então a cena funciona com o substituto, sem erro na interface, e a pessoa aparece assim que o modelo chega.
+- [x] **CA7:** dado 30 agentes, quando a cena roda nos níveis médio e baixo em notebook sem GPU dedicada (e no alto com GPU dedicada), então mantém 60 quadros por segundo (meta CA11 da 027).
+- [x] **CA8:** dado `prefers-reduced-motion`, quando a cena roda, então as pessoas têm poses estáticas por estado, sem animação contínua (como na 028).
+- [x] **CA9:** dado os arquivos baixados, quando se consulta `CREDITS.md`, então cada arquivo tem autor, fonte, licença e onde é usado, e a licença permite uso e redistribuição.
 
 ## 5. Contratos / impacto técnico
 

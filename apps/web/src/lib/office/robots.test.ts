@@ -92,3 +92,27 @@ describe("diffRobots", () => {
     ]);
   });
 });
+
+describe("people in the models (spec 030)", () => {
+  it("gives every agent a person that never changes, and both genders from four up", () => {
+    const rows = Array.from({ length: 8 }, (_, i) => row(`p${i}`));
+    const first = buildRobots(rows);
+    const again = buildRobots([...rows].reverse()).reverse();
+    expect(first.map((r) => r.person.key)).toEqual(
+      again.map((r) => r.person.key),
+    );
+    expect(new Set(first.map((r) => r.person.gender)).size).toBe(2);
+  });
+
+  it("keeps the person when only the state changes, and flags a different person", () => {
+    const [a] = buildRobots([row("p0")]);
+    const [moved] = buildRobots([row("p0", {}, run({ state: "acting" }))]);
+    expect(moved?.person.key).toBe(a?.person.key);
+    const before = new Map([["p0", a as RobotModel]]);
+    const other = {
+      ...(a as RobotModel),
+      person: { ...(a as RobotModel).person, key: "someone else" },
+    };
+    expect(diffRobots(before, [other]).changed).toHaveLength(1);
+  });
+});

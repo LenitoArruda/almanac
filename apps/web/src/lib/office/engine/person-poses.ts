@@ -1,0 +1,312 @@
+import type { PoseId } from "../appearance";
+
+/**
+ * How a person acts out each state (spec 030, CA3). The pack has no typing or
+ * sleeping clip, so every pose is a base clip (sitting, standing, walking) plus
+ * small rotations of a few bones, given in the figure's own frame:
+ * x pitches (positive nods or leans forward, negative lifts an arm forward),
+ * y turns towards the figure's left, z rolls (an arm's z swings it outwards on
+ * the left and inwards on the right, so the right arm mirrors the left).
+ */
+
+export type JointKey =
+  | "spine"
+  | "chest"
+  | "neck"
+  | "head"
+  | "armL"
+  | "armR"
+  | "foreL"
+  | "foreR"
+  | "handL"
+  | "handR";
+
+export type Euler3 = readonly [number, number, number];
+export type JointDeltas = Partial<Record<JointKey, Euler3>>;
+
+/** Which bone each joint turns. */
+export const JOINT_BONES: Record<JointKey, string> = {
+  spine: "spine_02",
+  chest: "spine_03",
+  neck: "neck_01",
+  head: "Head",
+  armL: "upperarm_l",
+  armR: "upperarm_r",
+  foreL: "lowerarm_l",
+  foreR: "lowerarm_r",
+  handL: "hand_l",
+  handR: "hand_r",
+};
+
+/** Top-down, so a parent is already turned when its child is. */
+export const JOINT_ORDER: readonly JointKey[] = [
+  "spine",
+  "chest",
+  "neck",
+  "head",
+  "armL",
+  "foreL",
+  "handL",
+  "armR",
+  "foreR",
+  "handR",
+];
+
+export type ClipId =
+  | "idle"
+  | "idleTalk"
+  | "walk"
+  | "jog"
+  | "sit"
+  | "sitTalk"
+  | "interact"
+  | "dance";
+
+/** Clip names inside `people-clips.glb`. */
+export const CLIP_NAMES: Record<ClipId, string> = {
+  idle: "Idle_Loop",
+  idleTalk: "Idle_Talking_Loop",
+  walk: "Walk_Loop",
+  jog: "Jog_Fwd_Loop",
+  sit: "Sitting_Idle_Loop",
+  sitTalk: "Sitting_Talking_Loop",
+  interact: "Interact",
+  dance: "Dance_Loop",
+};
+
+export type PoseSpec = {
+  /** The clip while sitting at the desk and while standing at a station. */
+  seated: ClipId;
+  standing: ClipId;
+  /** Playback speed of the base clip. */
+  speed: number;
+  /** The bone rotations at time `t` (seconds). */
+  joints: (t: number) => JointDeltas;
+};
+
+const s = Math.sin;
+
+/** Both arms the same way, mirrored: `side` is the outward swing. */
+const arms = (
+  raise: number,
+  bend: number,
+  out = 0,
+  raiseR = raise,
+  bendR = bend,
+  outR = out,
+): JointDeltas => ({
+  armL: [raise, 0, out],
+  foreL: [bend, 0, 0],
+  armR: [raiseR, 0, -outR],
+  foreR: [bendR, 0, 0],
+});
+
+export const POSES: Record<PoseId, PoseSpec> = {
+  idle: {
+    seated: "sit",
+    standing: "idle",
+    speed: 1,
+    joints: (t) => ({ head: [s(t * 0.4) * 0.03, s(t * 0.5) * 0.12, 0] }),
+  },
+  // Head on the chest, shoulders rolled forward, arms resting on the thighs.
+  sleep: {
+    seated: "sit",
+    standing: "idle",
+    speed: 0.25,
+    joints: (t) => ({
+      spine: [0.22 + s(t * 1.1) * 0.012, 0, 0],
+      chest: [0.2, 0, 0],
+      neck: [0.4, 0, 0.1],
+      head: [0.45, 0, 0.1],
+    }),
+  },
+  // Just got a task: sits up and looks around, still a little groggy.
+  wake: {
+    seated: "sit",
+    standing: "idle",
+    speed: 1,
+    joints: (t) => ({
+      head: [s(t * 3) * 0.12, s(t * 2) * 0.35, 0],
+      chest: [-0.06, 0, 0],
+    }),
+  },
+  // Chin on the right hand, weight forward.
+  plan: {
+    seated: "sit",
+    standing: "idle",
+    speed: 1,
+    joints: (t) => ({
+      head: [0.1, 0.2, 0.18],
+      chest: [0.08, 0, 0],
+      ...arms(-0.2, -0.3, 0.05, -1.0, -2.0, 0),
+      handR: [s(t * 3) * 0.05, 0, 0],
+    }),
+  },
+  // Waiting for an approval: one hand up.
+  wave: {
+    seated: "sitTalk",
+    standing: "idleTalk",
+    speed: 1,
+    joints: (t) => ({
+      head: [0, 0.1 + s(t * 1.2) * 0.1, 0.08],
+      armR: [-0.35, 0, -1.3],
+      foreR: [0, 0, -1.2 + s(t * 7) * 0.4],
+    }),
+  },
+  // Refused: shakes the head, arms folded back.
+  reject: {
+    seated: "sit",
+    standing: "idle",
+    speed: 1,
+    joints: (t) => ({
+      head: [0.08, s(t * 7) * 0.45, 0],
+      chest: [0.05, 0, 0],
+      ...arms(-0.3, -0.5, 0),
+    }),
+  },
+  // Perceiving: looks left and right.
+  scan: {
+    seated: "sit",
+    standing: "idle",
+    speed: 1,
+    joints: (t) => ({
+      head: [0, s(t * 1.6) * 0.8, 0],
+      neck: [0, s(t * 1.6) * 0.2, 0],
+      chest: [0, s(t * 1.6) * 0.1, 0],
+    }),
+  },
+  // Reasoning: hand at the chin, head tilted.
+  think: {
+    seated: "sit",
+    standing: "idle",
+    speed: 1,
+    joints: (t) => ({
+      head: [-0.05 + s(t * 0.9) * 0.04, -0.25, -0.2],
+      ...arms(-0.25, -0.3, 0.05, -1.1, -2.2, 0),
+    }),
+  },
+  // Typing: forearms forward over the keys, fingers moving.
+  type: {
+    seated: "sit",
+    standing: "interact",
+    speed: 1,
+    joints: (t) => ({
+      head: [0.14, 0, 0],
+      chest: [0.1, 0, 0],
+      armL: [-0.45, 0, 0.1],
+      armR: [-0.45, 0, -0.1],
+      foreL: [-0.35 + s(t * 15) * 0.05, 0, 0],
+      foreR: [-0.35 + s(t * 15 + 2) * 0.05, 0, 0],
+      handL: [s(t * 17) * 0.18, 0, 0],
+      handR: [s(t * 17 + 1.7) * 0.18, 0, 0],
+    }),
+  },
+  // Observing: leans in to read.
+  lean: {
+    seated: "sit",
+    standing: "idle",
+    speed: 1,
+    joints: () => ({
+      spine: [0.2, 0, 0],
+      chest: [0.14, 0, 0],
+      head: [0.1, 0, 0],
+      ...arms(-0.45, -0.7, 0.05),
+    }),
+  },
+  // Iterating: talks with the hands, rocking.
+  sway: {
+    seated: "sitTalk",
+    standing: "idleTalk",
+    speed: 1.1,
+    joints: (t) => ({
+      head: [0, s(t * 2 + 1) * 0.22, s(t * 2) * 0.1],
+      chest: [0, 0, s(t * 2) * 0.04],
+    }),
+  },
+  // Achieved: both arms up and a little bounce.
+  cheer: {
+    seated: "sitTalk",
+    standing: "dance",
+    speed: 1.2,
+    joints: (t) => ({
+      head: [-0.2, s(t * 5) * 0.1, 0],
+      chest: [-0.12, 0, 0],
+      armL: [-2.6 + s(t * 6) * 0.2, 0, 0.55],
+      armR: [-2.6 - s(t * 6) * 0.2, 0, -0.55],
+      foreL: [-0.25, 0, 0],
+      foreR: [-0.25, 0, 0],
+    }),
+  },
+  // Exhausted: shoulders and head drop, arms hang.
+  slump: {
+    seated: "sit",
+    standing: "idle",
+    speed: 0.5,
+    joints: (t) => ({
+      spine: [0.28, 0, 0],
+      chest: [0.2, 0, 0],
+      neck: [0.3, 0, 0],
+      head: [0.35 + s(t * 0.9) * 0.03, 0, 0],
+      ...arms(0.15, 0.1, 0.12),
+    }),
+  },
+  // Failed: head in the hands, trembling.
+  tremble: {
+    seated: "sit",
+    standing: "idle",
+    speed: 1,
+    joints: (t) => ({
+      head: [0.3 + s(t * 42) * 0.03, s(t * 37) * 0.04, 0],
+      chest: [0.1, 0, s(t * 45) * 0.02],
+      armL: [-1.3, 0, 0.1],
+      armR: [-1.3, 0, -0.1],
+      foreL: [-2.5, 0, 0],
+      foreR: [-2.5, 0, 0],
+    }),
+  },
+  // Blocked: arms crossed on the chest, stern.
+  cross: {
+    seated: "sit",
+    standing: "idle",
+    speed: 1,
+    joints: (t) => ({
+      head: [0.02, s(t * 0.8) * 0.1, 0],
+      armL: [-0.5, 0, -0.5],
+      armR: [-0.5, 0, 0.5],
+      foreL: [-1.9, 0, 0],
+      foreR: [-1.9, 0, 0],
+    }),
+  },
+};
+
+/** The clip a pose plays where the person is, when standing still. */
+export function clipFor(
+  pose: PoseId,
+  place: { seated: boolean },
+): { clip: ClipId; speed: number } {
+  const spec = POSES[pose];
+  return {
+    clip: place.seated ? spec.seated : spec.standing,
+    speed: spec.speed,
+  };
+}
+
+/** Ground speed (metres per second) each locomotion clip was authored for. */
+const CLIP_PACE: Record<"walk" | "jog", number> = { walk: 1.25, jog: 2.6 };
+/** Above this pace (metres per second) the person jogs instead of walking. */
+const JOG_FROM = 2.4;
+const MAX_SPEED = 2;
+const MIN_SPEED = 0.4;
+
+/**
+ * The gait for a ground speed in metres per second of the person's own size: the
+ * clip is played faster or slower so the feet keep up with the ground (CA4).
+ */
+export function gaitFor(pace: number): { clip: "walk" | "jog"; speed: number } {
+  const clip = pace >= JOG_FROM ? "jog" : "walk";
+  const speed = Math.min(
+    MAX_SPEED,
+    Math.max(MIN_SPEED, pace / CLIP_PACE[clip]),
+  );
+  return { clip, speed };
+}

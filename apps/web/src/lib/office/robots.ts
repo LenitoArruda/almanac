@@ -1,19 +1,27 @@
 import type { AgentRow } from "@/lib/live-agents";
 import { appearanceOf, type Appearance } from "./appearance";
+import { peopleOf, personStyleOf, type PersonStyle } from "./people";
 
-/** What the scene needs to draw one robot: pure data, derived from the live rows. */
+/**
+ * What the scene needs to draw one agent: pure data, derived from the live rows.
+ * The scene draws a person (spec 030); the name is kept from when it was a robot.
+ */
 export type RobotModel = {
   id: string;
   name: string;
   appearance: Appearance;
+  /** Who the person is: derived from the id, so it never changes for an agent. */
+  person: PersonStyle;
 };
 
-/** One robot per agent, in the order of the rows (spec 027, CA1). */
+/** One person per agent, in the order of the rows (spec 027, CA1; spec 030). */
 export function buildRobots(rows: readonly AgentRow[]): RobotModel[] {
+  const people = peopleOf(rows.map(({ agent }) => agent.id));
   return rows.map(({ agent, run }) => ({
     id: agent.id,
     name: agent.name,
     appearance: appearanceOf(run, agent.status),
+    person: people.get(agent.id) ?? personStyleOf(agent.id),
   }));
 }
 
@@ -38,7 +46,8 @@ export function diffRobots(
     if (!before) added.push(robot);
     else if (
       before.name !== robot.name ||
-      before.appearance.key !== robot.appearance.key
+      before.appearance.key !== robot.appearance.key ||
+      before.person.key !== robot.person.key
     ) {
       changed.push(robot);
     }

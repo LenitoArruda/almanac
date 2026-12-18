@@ -43,7 +43,8 @@ import { glyphPlateUrl } from "./glyphs";
 import { buildFurniture, SEAT_OFFSET_Z, type Furniture } from "./furniture";
 import { Palette, type SceneTheme } from "./materials";
 import { MotionSystem } from "./motion-system";
-import { RobotKit, RobotRig } from "./robot-rig";
+import { PersonAssets } from "./person-assets";
+import { PersonKit, PersonRig } from "./person-rig";
 import { buildStationFurniture } from "./station-furniture";
 import type { MotionIntent } from "../motion";
 
@@ -90,7 +91,7 @@ const WARMUP_S = 4;
  * Extension points for the next slices (028 and 029):
  * - `layers.overlay`: an empty group for speech bubbles and chain lines.
  * - `addFrameHook`: per-frame callbacks (movement, pulses).
- * - `RobotRig.target`/`anchors.head` and `robotPosition(id)`: where a robot is
+ * - `PersonRig.target`/`anchors.head` and `robotPosition(id)`: where a robot is
  *   going and where its bubble or line attaches.
  * - `OfficeLayout.stations`: more station kinds beyond desks.
  */
@@ -110,7 +111,7 @@ export class OfficeEngine {
   private readonly hooks = new Set<FrameHook>();
   private readonly resizeObserver: ResizeObserver;
   private readonly disposers: (() => void)[] = [];
-  private readonly rigs = new Map<string, RobotRig>();
+  private readonly rigs = new Map<string, PersonRig>();
   private readonly labels = new Map<string, Label>();
   private models = new Map<string, RobotModel>();
   private slots = new Map<string, number>();
@@ -118,7 +119,8 @@ export class OfficeEngine {
   private furniture: Furniture | null = null;
   private readonly motion: MotionSystem;
   private reduced = false;
-  private kit: RobotKit;
+  private readonly assets = new PersonAssets();
+  private kit: PersonKit;
   private env: Texture | null = null;
   private composer: EffectComposer | null = null;
   private bloom: UnrealBloomPass | null = null;
@@ -174,7 +176,9 @@ export class OfficeEngine {
     this.motion = new MotionSystem(this.rigs, opts.labels, (id) =>
       this.slots.get(id),
     );
-    this.kit = new RobotKit(this.preset.detail);
+    this.kit = new PersonKit(this.preset.detail, this.assets);
+    // The people files load on demand, here, and only with the office chunk (spec 030).
+    void this.assets.load();
 
     // Image-based lighting for the PBR materials: the room environment ships with Three.js.
     const pmrem = new PMREMGenerator(this.renderer);
@@ -334,6 +338,7 @@ export class OfficeEngine {
     this.furniture?.dispose();
     this.motion.dispose();
     this.kit.dispose();
+    this.assets.dispose();
     this.palette.dispose();
     this.ringGeo.dispose();
     this.composer?.dispose();
@@ -346,7 +351,7 @@ export class OfficeEngine {
   // ---- scene --------------------------------------------------------------
 
   private addRig(model: RobotModel): void {
-    const rig = new RobotRig(model, this.kit, this.palette);
+    const rig = new PersonRig(model, this.kit);
     const slot = this.slots.get(model.id) ?? 0;
     this.place(rig, slot);
     rig.root.position.copy(rig.target);
@@ -364,14 +369,14 @@ export class OfficeEngine {
     this.addLabel(model);
   }
 
-  private place(rig: RobotRig, slot: number): void {
+  private place(rig: PersonRig, slot: number): void {
     const s = this.layout.stations[slot];
     if (!s) return;
     rig.home.set(s.x, 0, s.z + SEAT_OFFSET_Z);
     rig.target.copy(rig.home);
   }
 
-  private syncDesk(rig: RobotRig): void {
+  private syncDesk(rig: PersonRig): void {
     const slot = this.slots.get(rig.model.id);
     if (slot === undefined) return;
     const desk = this.furniture?.desks[slot];
@@ -494,7 +499,7 @@ export class OfficeEngine {
     }
     old.clear();
     oldKit.dispose();
-    this.kit = new RobotKit(this.preset.detail);
+    this.kit = new PersonKit(this.preset.detail, this.assets);
     for (const model of this.models.values()) this.addRig(model);
     this.setSelected(this.selected, false);
   }

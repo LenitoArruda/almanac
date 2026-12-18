@@ -1,6 +1,6 @@
 import { Vector3, type Camera } from "three";
 import { sameBubble, type Bubble } from "../speech";
-import type { RobotRig } from "./robot-rig";
+import type { PersonRig } from "./person-rig";
 
 type Entry = {
   el: HTMLElement;
@@ -53,7 +53,7 @@ export class SpeechBubbles {
 
   /** Follows each robot's head; `scale` shrinks the bubbles with the zoom, like the name plates. */
   update(
-    rigs: ReadonlyMap<string, RobotRig>,
+    rigs: ReadonlyMap<string, PersonRig>,
     camera: Camera,
     width: number,
     height: number,
