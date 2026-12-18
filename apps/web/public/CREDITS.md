@@ -1,18 +1,55 @@
-# Credits — 3D office (spec 027)
+# Credits — 3D office (specs 027 and 030)
 
-The 3D office uses **no third-party 3D model, texture, HDRI or font file**. Every
-element in the scene (robots, desks, chairs, plants, shelves, windows, floor,
-glyph icons and faces) is built in code, in `apps/web/src/lib/office/`, in one
-art direction. Nothing was downloaded, so there is no asset license to track.
+The scene itself (desks, chairs, plants, shelves, windows, floor, glyph icons) is
+built in code, in `apps/web/src/lib/office/`, in one art direction, with no
+third-party model, texture, HDRI or font. Since spec 030 the **people** come from
+two free packs by Quaternius, both **CC0 1.0** (public domain): the files below were
+downloaded from the authors' pages, trimmed for the web, and are loaded on demand
+only when the office opens. Nothing else was downloaded.
+
+Sources:
+
+- Universal Base Characters (free version): https://quaternius.itch.io/universal-base-characters
+- Universal Animation Library (standard, free): https://quaternius.itch.io/universal-animation-library
+
+Both are by Quaternius (https://quaternius.com), license
+[CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/), which allows
+use, change and redistribution, also commercially, with no attribution required (it
+is given here anyway). The original license notes are kept next to the files in
+`apps/web/public/office/people/`.
+
+## Libraries
 
 | Item                                                                                     | Author / source                       | License | Where it is used                                                      |
 | ---------------------------------------------------------------------------------------- | ------------------------------------- | ------- | --------------------------------------------------------------------- |
 | three `0.187.0`                                                                          | three.js authors, https://threejs.org | MIT     | Renderer and scene graph (`apps/web/package.json`, bundled on demand) |
 | three/addons `RoomEnvironment`                                                           | three.js authors (part of `three`)    | MIT     | Image-based lighting (reflections) of the PBR materials               |
 | three/addons `EffectComposer`, `GTAOPass`, `UnrealBloomPass`, `OutputPass`, `RenderPass` | three.js authors (part of `three`)    | MIT     | Post-processing: ambient occlusion, glow, tone mapping                |
-| three/addons `RoundedBoxGeometry`, `BufferGeometryUtils`                                 | three.js authors (part of `three`)    | MIT     | Rounded shapes and merged static geometry                             |
+| three/addons `RoundedBoxGeometry`, `BufferGeometryUtils`, `SkeletonUtils`, `GLTFLoader`  | three.js authors (part of `three`)    | MIT     | Rounded shapes, merged geometry, cloning skinned people, loading glTF |
 | `@types/three` `0.187.0` (dev only)                                                      | DefinitelyTyped contributors          | MIT     | Types, not shipped                                                    |
 
-If a free asset (for example a CC0 model from Kenney or Quaternius) is added
-later, list it here with its author, source URL, license and the file that uses
-it, and keep each downloaded file in its own folder under `public/`.
+## People (spec 030), in `apps/web/public/office/people/`
+
+Every file below was converted from the original glTF/PNG (or GLB) of the pack:
+vertex attributes the scene does not use, normal and roughness maps, embedded
+materials and the clips that are not used were dropped, textures were re-encoded as
+JPEG. The shapes, skeleton and animation data are otherwise the authors' own. The
+clothes and the variety of looks are made in code from the body mesh (see
+`lib/office/engine/person-shells.ts`); there is no clothing in the packs.
+
+| File                                                                                                                                          | Author / source                                    | License | Where it is used                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `characters/female.glb`, `characters/male.glb` (from `Superhero_Female_FullBody`, `Superhero_Male_FullBody`)                                  | Quaternius, Universal Base Characters (free)       | CC0 1.0 | Bodies, eyes and eyebrows of the agents' people (`engine/person-assets.ts`, `engine/person-rig.ts`)                               |
+| `characters/skin-female-light.jpg`, `skin-female-dark.jpg`, `skin-male-light.jpg`, `skin-male-dark.jpg`                                       | Quaternius, Universal Base Characters (free)       | CC0 1.0 | Skin maps; the six skin tones tint these two (`lib/office/people.ts`)                                                             |
+| `characters/eyes.png` (from `T_Eye_Brown.png`)                                                                                                | Quaternius, Universal Base Characters (free)       | CC0 1.0 | Eye map of every person                                                                                                           |
+| `hair/Hair_Long.glb`, `Hair_Buns.glb`, `Hair_SimpleParted.glb`, `Hair_BuzzedFemale.glb`, `Hair_Buzzed.glb`, `Hair_Beard.glb`                  | Quaternius, Universal Base Characters (free)       | CC0 1.0 | Hairstyles and beard, tinted per person                                                                                           |
+| `hair/hair-1.jpg`, `hair/hair-2.jpg` (from `T_Hair_1_BaseColor.png`, `T_Hair_2_BaseColor.png`)                                                | Quaternius, Universal Base Characters (free)       | CC0 1.0 | Strand maps of the hair models                                                                                                    |
+| `animations/people-clips.glb` (8 clips of `UAL1_Standard.glb`: Idle, Idle talking, Walk, Jog, Sitting idle, Sitting talking, Interact, Dance) | Quaternius, Universal Animation Library (standard) | CC0 1.0 | Base clips of every pose: sitting at the desk, standing at a station, walking and jogging between them (`engine/person-poses.ts`) |
+| `LICENSE-universal-base-characters.txt`, `LICENSE-universal-animation-library.txt`                                                            | Quaternius                                         | CC0 1.0 | The authors' license notes, kept with the files                                                                                   |
+
+Size: about 2.6 MB in total for the folder (the budget set for specs 030 and 031
+together is 25 MB; this spec asked to stay under about 12 MB).
+
+If another free asset is added later, list it here with its author, source URL,
+license and the file that uses it, and keep each downloaded file in its own folder
+under `public/`.
