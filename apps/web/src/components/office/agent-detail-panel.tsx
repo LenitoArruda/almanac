@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Link } from "react-router";
+import { PromptSlot } from "@/components/office/agent-prompt-dock";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatElapsed } from "@/components/ui/elapsed-timer";
@@ -103,10 +104,13 @@ export function AgentDetailPanel({
   row,
   rows,
   onClose,
+  promptHost = null,
 }: {
   row: AgentRow;
   rows: readonly AgentRow[];
   onClose: () => void;
+  /** Element holding this agent's run panel (spec 032); the list view has none. */
+  promptHost?: HTMLElement | null;
 }) {
   const { agent, run } = row;
   const config = useAgent(agent.id);
@@ -204,6 +208,13 @@ export function AgentDetailPanel({
           <X aria-hidden="true" className="size-4" />
         </Button>
       </header>
+
+      {promptHost ? (
+        <section aria-label="Run this agent" className="space-y-2">
+          <h3 className="text-sm font-medium">Run this agent</h3>
+          <PromptSlot host={promptHost} />
+        </section>
+      ) : null}
 
       <section aria-label="Current run" className="space-y-3">
         {run ? (
