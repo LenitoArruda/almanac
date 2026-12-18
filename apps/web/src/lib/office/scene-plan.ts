@@ -231,9 +231,10 @@ export type ScenePlan = {
 
 /** Height of the walls and of the windows' middle, shared by the plan and the builder. */
 export const WALL_HEIGHT = 4;
-export const WINDOW_Y = 3;
+/** The windows sit above the zone signs and the pictures (2.3 m), so nothing hangs in front of them. */
+export const WINDOW_Y = 3.1;
 export const WINDOW_W = 2.9;
-export const WINDOW_H = 1.5;
+export const WINDOW_H = 1.3;
 /** Where the water cooler stands against the back wall (see `furniture.ts`). */
 export const COOLER_X_FROM_RIGHT = 2.2;
 

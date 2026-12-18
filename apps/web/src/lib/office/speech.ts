@@ -31,9 +31,15 @@ export function clip(text: string, max = BUBBLE_MAX_CHARS): string {
   return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : trimmed;
 }
 
-const clean = (text: string | null | undefined): string | null => {
+/** The thought bubble is small: a short phrase, never a paragraph. */
+export const THOUGHT_MAX_CHARS = 32;
+
+const clean = (
+  text: string | null | undefined,
+  max = BUBBLE_MAX_CHARS,
+): string | null => {
   if (!text) return null;
-  const value = clip(text);
+  const value = clip(text, max);
   return value.length > 0 ? value : null;
 };
 
@@ -49,18 +55,11 @@ const FALLBACK: Partial<Record<LiveRunState, string>> = {
   awaiting_approval: "Waiting for approval",
 };
 
-const OUTCOME: Partial<Record<LiveRunState, string>> = {
-  achieved: "Goal achieved",
-  exhausted: "Ran out of budget",
-  failed: "The run failed",
-  rejected: "Approval rejected",
-  blocked: "Blocked by a guardrail",
-};
-
 /**
- * The bubble of a robot: none when there is no run or the agent is inactive
- * (idle and asleep robots stay quiet and an old bubble fades away). A finished
- * run keeps a short outcome until the next run starts.
+ * The thought bubble of a person: a few words on what the step of a run is doing
+ * ("web_search…", "Thinking…"), shown only while a run is in progress. A finished
+ * run, an inactive agent and an idle one stay quiet (the outcome is in the detail
+ * panel and the run history). The text is short on purpose: a small bubble.
  */
 export function bubbleOf(
   run: Pick<
@@ -69,36 +68,17 @@ export function bubbleOf(
   > | null,
   status: "active" | "inactive",
 ): Bubble | null {
-  if (!run) return null;
-  if (isTerminal(run.state)) {
-    if (status === "inactive") return null;
-    const base = OUTCOME[run.state];
-    if (!base) return null;
-    const category =
-      run.state === "blocked" ? clean(run.blocked?.category) : null;
-    return {
-      primary: category ? `${base} (${category})` : base,
-      secondary: null,
-      tone: "final",
-    };
-  }
-  const action = clean(run.action);
-  const reason = clean(run.reason);
-  const fallback = FALLBACK[run.state] ?? null;
+  if (!run || status === "inactive" || isTerminal(run.state)) return null;
   if (run.state === "awaiting_approval") {
-    return {
-      primary: "Waiting for approval",
-      secondary: action ?? reason,
-      tone: "live",
-    };
+    return { primary: "Waiting for approval", secondary: null, tone: "live" };
   }
-  const primary = action ?? reason ?? fallback;
+  const primary =
+    clean(run.action, THOUGHT_MAX_CHARS) ??
+    clean(run.reason, THOUGHT_MAX_CHARS) ??
+    FALLBACK[run.state] ??
+    null;
   if (!primary) return null;
-  return {
-    primary,
-    secondary: action && reason ? reason : null,
-    tone: "live",
-  };
+  return { primary, secondary: null, tone: "live" };
 }
 
 /** Same words and tone: the engine only touches the element when this is false. */

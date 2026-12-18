@@ -727,17 +727,18 @@ export class OfficeEngine {
   private addLabel(model: RobotModel): void {
     const el = document.createElement("div");
     el.className =
-      "pointer-events-none absolute left-0 top-0 flex max-w-44 items-center gap-1.5 rounded-md border border-line bg-surface/90 px-2 py-1 text-xs text-ink shadow-sm backdrop-blur-sm data-[selected=true]:border-accent data-[selected=true]:ring-1 data-[selected=true]:ring-accent";
+      "pointer-events-none absolute left-0 top-0 flex max-w-40 items-center gap-1 whitespace-nowrap rounded-full bg-surface/75 px-1.5 py-0.5 text-[0.68rem] leading-none text-ink data-[selected=true]:bg-surface/95 data-[selected=true]:ring-1 data-[selected=true]:ring-accent";
     el.style.willChange = "transform";
     el.dataset.selected = "false";
     const dot = document.createElement("span");
-    dot.className = "size-2 shrink-0 rounded-full";
+    dot.className = "size-1.5 shrink-0 rounded-full";
+    // One slim line: the name and the status, nothing else, so the people stay visible.
     const text = document.createElement("span");
-    text.className = "flex min-w-0 flex-col leading-tight";
+    text.className = "flex min-w-0 items-baseline gap-1";
     const name = document.createElement("span");
     name.className = "truncate font-medium";
     const state = document.createElement("span");
-    state.className = "truncate text-[0.65rem] text-muted";
+    state.className = "shrink-0 text-[0.6rem] text-muted";
     text.append(name, state);
     el.append(dot, text);
     this.opts.labels.append(el);
@@ -801,13 +802,13 @@ export class OfficeEngine {
     for (const [id, label] of this.labels) {
       const rig = this.rigs.get(id);
       if (!rig) continue;
-      // The name plate hangs at the front of the desk.
+      // The slim name plate sits just below the feet, off the body and the face.
       label.state.hidden = plateScale < 0.8;
       place(
         label.el,
         rig.root.position.x,
-        0.3,
-        rig.root.position.z + 1 + 1.25 * rig.deskFactor,
+        0,
+        rig.root.position.z + 1.6 + 1.25 * rig.deskFactor,
         plateScale,
       );
     }

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { LiveRunState } from "@/lib/api/telemetry";
-import { BUBBLE_MAX_CHARS, bubbleOf, clip, sameBubble } from "./speech";
+import {
+  BUBBLE_MAX_CHARS,
+  THOUGHT_MAX_CHARS,
+  bubbleOf,
+  clip,
+  sameBubble,
+} from "./speech";
 
 const run = (
   state: LiveRunState,
@@ -39,16 +45,17 @@ describe("clip", () => {
 });
 
 describe("bubbleOf", () => {
-  it("shows the action and the reason of the step, clipped (CA5)", () => {
+  it("shows a short thought: the action of the step, clipped (CA5)", () => {
     const bubble = bubbleOf(
       run("acting", {
-        action: "calling web_search…",
+        action: "calling web_search for the weather of the whole week…",
         reason: "r".repeat(300),
       }),
       "active",
     );
-    expect(bubble?.primary).toBe("calling web_search…");
-    expect([...(bubble?.secondary ?? "")]).toHaveLength(BUBBLE_MAX_CHARS);
+    expect([...(bubble?.primary ?? "")]).toHaveLength(THOUGHT_MAX_CHARS);
+    expect(bubble?.primary.startsWith("calling web_search")).toBe(true);
+    expect(bubble?.secondary).toBeNull();
     expect(bubble?.tone).toBe("live");
   });
 
@@ -59,34 +66,30 @@ describe("bubbleOf", () => {
     expect(bubbleOf(run("planning"), "active")?.primary).toMatch(/plan/i);
   });
 
-  it("asks for approval and names the pending action", () => {
+  it("asks for approval", () => {
     const bubble = bubbleOf(
       run("awaiting_approval", { action: "github.create_issue" }),
       "active",
     );
     expect(bubble?.primary).toBe("Waiting for approval");
-    expect(bubble?.secondary).toBe("github.create_issue");
+    expect(bubble?.secondary).toBeNull();
   });
 
-  it("is quiet without a run and for a deactivated agent", () => {
+  it("is quiet without a run, for a deactivated agent and once a run has ended", () => {
     expect(bubbleOf(null, "active")).toBeNull();
     expect(bubbleOf(null, "inactive")).toBeNull();
-    expect(bubbleOf(run("achieved"), "inactive")).toBeNull();
-  });
-
-  it("keeps a short dimmed outcome after a run, never the content (blocked shows only the category)", () => {
-    const done = bubbleOf(run("achieved", { action: "secret-ish" }), "active");
-    expect(done).toEqual({
-      primary: "Goal achieved",
-      secondary: null,
-      tone: "final",
-    });
-    const blocked = bubbleOf(
-      run("blocked", { blocked: { stage: "input", category: "pii" } }),
-      "active",
-    );
-    expect(blocked?.primary).toBe("Blocked by a guardrail (pii)");
-    expect(blocked?.tone).toBe("final");
+    expect(bubbleOf(run("reasoning"), "inactive")).toBeNull();
+    for (const state of [
+      "achieved",
+      "failed",
+      "exhausted",
+      "rejected",
+      "blocked",
+    ] as const) {
+      expect(
+        bubbleOf(run(state, { action: "secret-ish" }), "active"),
+      ).toBeNull();
+    }
   });
 });
 

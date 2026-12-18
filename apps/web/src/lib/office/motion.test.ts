@@ -67,11 +67,11 @@ describe("buildMotion", () => {
     expect(motion.get("thinker")?.activity).toBe("work");
   });
 
-  it("sends the robot home when the run ends, and keeps the outcome visible", () => {
+  it("sends the robot home when the run ends, with no thought left over", () => {
     const motion = buildMotion([row("a", {}, run({ state: "failed" }))]);
     expect(motion.get("a")).toMatchObject({
       station: "desk",
-      bubble: { tone: "final" },
+      bubble: null,
       // ...and, with nothing running, an active agent goes on the idle routine (spec 037).
       activity: "rotate",
     });

@@ -826,12 +826,12 @@ export function buildFurniture(
   ] as const) {
     const plate = own(new PlaneGeometry(1.9, 0.48));
     const mesh = new Mesh(plate, m.sign(text, color));
-    mesh.position.set(station.x, 2.0, minZ + 0.07);
+    mesh.position.set(station.x, 1.95, minZ + 0.07);
     loose.add(mesh);
     bin.add(
       box(2.0, 0.58, 0.04),
       p.wallTrim,
-      { x: station.x, y: 2.0, z: minZ + 0.035 },
+      { x: station.x, y: 1.95, z: minZ + 0.035 },
       { cast: false },
     );
   }
@@ -854,7 +854,7 @@ export function buildFurniture(
       if (span.to - span.from < 1.4) return;
       picture(`art:${i + 2}`, 0.9, 0.62, {
         x: (span.from + span.to) / 2,
-        y: 2.0,
+        y: 1.95,
         z: minZ + 0.07,
       });
     });
@@ -864,7 +864,8 @@ export function buildFurniture(
   if (level >= 2) {
     for (const w of plan.windows) {
       for (const side of [-1, 1]) {
-        const h = WINDOW_H + 0.5;
+        // Short curtains: they stop above the signs and pictures of the wall below.
+        const h = WINDOW_H + 0.25;
         const g = own(new PlaneGeometry(0.62, h, 5, 1));
         g.translate(0, -h / 2, 0);
         const pos = g.attributes.position;

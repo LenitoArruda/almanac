@@ -12,7 +12,7 @@ type Entry = {
 };
 
 /** Pixels between the glyph over the head and the bottom of the bubble. */
-const LIFT_PX = 30;
+const LIFT_PX = 22;
 
 /**
  * Speech bubbles over the robots (spec 028): one page element per robot in the
@@ -87,17 +87,28 @@ export class SpeechBubbles {
   private create(): Entry {
     const el = document.createElement("div");
     el.className =
-      "pointer-events-none absolute left-0 top-0 w-max max-w-48 rounded-lg border border-line bg-surface/95 px-2.5 py-1.5 text-xs leading-snug text-ink opacity-0 shadow-md backdrop-blur-sm motion-safe:transition-opacity motion-safe:duration-300 data-[tone=final]:text-muted data-[visible=true]:opacity-100 data-[visible=true]:data-[tone=final]:opacity-70";
+      "pointer-events-none absolute left-0 top-0 w-max max-w-32 rounded-[1.1rem] border border-line bg-white/95 px-2.5 py-1 text-center text-[0.65rem] italic leading-tight text-neutral-800 opacity-0 shadow-sm motion-safe:transition-opacity motion-safe:duration-300 data-[visible=true]:opacity-100";
     el.style.willChange = "transform";
     el.style.transform = "translate(-9999px, -9999px)";
     el.dataset.visible = "false";
     el.dataset.tone = "live";
     const primary = document.createElement("p");
-    primary.className = "line-clamp-2 font-medium";
+    primary.className = "line-clamp-2";
     const secondary = document.createElement("p");
     secondary.className = "truncate text-[0.65rem] text-muted";
     secondary.hidden = true;
-    el.append(primary, secondary);
+    // The little circles that lead from the cloud down to the head, like a comic strip.
+    const trail = (size: string, offset: string) => {
+      const dot = document.createElement("span");
+      dot.className = `absolute rounded-full border border-line bg-white/95 ${size} ${offset}`;
+      return dot;
+    };
+    el.append(
+      primary,
+      secondary,
+      trail("size-1.5", "left-1/2 top-full mt-[3px]"),
+      trail("size-1", "left-[55%] top-full mt-[10px]"),
+    );
     this.layer.append(el);
     return { el, primary, secondary, bubble: null, css: "" };
   }
