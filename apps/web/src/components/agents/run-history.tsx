@@ -16,6 +16,7 @@ const SOURCE: Record<AgentRun["source"], { label: string; tone: BadgeTone }> = {
   webhook: { label: "Webhook", tone: "warn" },
   cron: { label: "Schedule", tone: "info" },
   agent: { label: "Agent", tone: "neutral" },
+  chat: { label: "Chat", tone: "neutral" },
 };
 
 const STATE: Record<RunState, { label: string; tone: BadgeTone }> = {

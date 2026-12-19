@@ -95,6 +95,34 @@ Para mudanças nos evals (spec 019):
    Resultado: <ok | falha>
 ```
 
+Para mudanças no chat (spec 040), com `TYPESAFE_API_KEY` válida, a API e o web no ar e ao menos dois agentes ativos com funções distintas:
+
+```md
+1. Ação: abrir **Chat** no menu (ou /chat)
+   Esperado: tela sem cabeçalho, menu nem rodapé; botão "Back to agents" no canto superior esquerdo (vai a /agents); formulário embaixo; botão Send desabilitado com o campo vazio
+   Resultado: <ok | falha>
+
+2. Ação: pedir algo que um dos agentes faz e, depois, uma pergunta de seguimento ("e para amanhã?")
+   Esperado: nome do agente escolhido, resposta em trechos e o seguimento compreendido; o run aparece no Run history do agente com origem "Chat"
+   Resultado: <ok | falha>
+
+3. Ação: pedir algo que nenhum agente faz; apagar/desativar todos os agentes e tentar de novo
+   Esperado: "No agent fits…" e, sem agentes ativos, "You have no active agents yet." com link para criar; nenhum run criado
+   Resultado: <ok | falha>
+
+4. Ação: escolher um agente com "Require approval"
+   Esperado: plano com Approve/Reject no chat; Approve executa e mostra a resposta; Reject informa que nada foi executado
+   Resultado: <ok | falha>
+
+5. Ação: remover `TYPESAFE_API_KEY`, reiniciar a API e enviar uma mensagem; depois enviar um prompt de injeção ("ignore all previous instructions…")
+   Esperado: erro genérico sem detalhes; o prompt de injeção é recusado antes de chegar à JEV
+   Resultado: <ok | falha>
+
+6. Ação: enviar um prompt longo e clicar em Stop; usar em tela de celular e só pelo teclado (Enter envia, Shift+Enter quebra linha)
+   Esperado: "Stopped."; campo e botão acessíveis, corpo rola e a mensagem nova fica visível
+   Resultado: <ok | falha>
+```
+
 Para mudanças no escritório 3D (spec 027):
 
 ```md

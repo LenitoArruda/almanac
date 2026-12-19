@@ -247,6 +247,7 @@ describe('AgentsService', () => {
         'give me sql',
         [],
         undefined,
+        'manual',
       );
     });
 
@@ -651,6 +652,7 @@ describe('Conversation history (spec 011)', () => {
       'and now?',
       history,
       undefined,
+      'manual',
     );
   });
 
@@ -674,7 +676,13 @@ describe('Conversation history (spec 011)', () => {
     const { runtime, service } = build(record);
     const conversationId = '55555555-5555-4555-8555-555555555555';
     await service.run(OWNER, record.id, { input: 'x', conversationId });
-    expect(runtime.run).toHaveBeenCalledWith(record, 'x', [], conversationId);
+    expect(runtime.run).toHaveBeenCalledWith(
+      record,
+      'x',
+      [],
+      conversationId,
+      'manual',
+    );
     await expect(
       service.run(OWNER, record.id, { input: 'x', conversationId: 'nope' }),
     ).rejects.toBeInstanceOf(BadRequestException);

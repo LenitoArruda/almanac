@@ -35,7 +35,8 @@
     "VITE_API_URL",
     "EVALS_LIVE",
     "EVALS_LIVE_TOKEN_CEILING",
-    "EVALS_LIVE_MODEL"
+    "EVALS_LIVE_MODEL",
+    "TYPESAFE_API_KEY"
   ],
   "tasks": {
     "build": {

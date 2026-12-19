@@ -1498,10 +1498,11 @@ export class AgentRuntimeService {
     prompt: string,
     conversation: ConversationTurn[] = [],
     conversationId?: string,
+    source: 'manual' | 'chat' = 'manual',
   ): Promise<string | PendingApproval> {
     return this.execute(
       agent,
-      'manual',
+      source,
       prompt,
       undefined,
       conversation,

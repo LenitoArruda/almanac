@@ -8,6 +8,7 @@ import { CacheModule } from './modules/cache/cache.module.js';
 import { AgentsModule } from './modules/agents/agents.module.js';
 import { RagModule } from './modules/rag/rag.module.js';
 import { McpModule } from './modules/mcp/mcp.module.js';
+import { ChatModule } from './modules/chat/chat.module.js';
 import { TelemetryModule } from './modules/telemetry/telemetry.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
@@ -28,6 +29,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AgentsModule,
     RagModule,
     McpModule,
+    ChatModule,
     TelemetryModule,
   ],
   controllers: [AppController],

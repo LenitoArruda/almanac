@@ -19,7 +19,7 @@ export type LiveRunState =
   | "failed"
   | "blocked";
 
-export type LiveRunSource = "manual" | "webhook" | "cron" | "agent";
+export type LiveRunSource = "manual" | "webhook" | "cron" | "agent" | "chat";
 export type LiveAgentStatus = "active" | "inactive";
 export type LiveApproval = "pending" | "approved" | "rejected";
 

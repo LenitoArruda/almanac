@@ -105,7 +105,7 @@ export type RunTransition = {
 export type AgentRun = {
   id: string;
   agentId: string;
-  source: "manual" | "webhook" | "cron" | "agent";
+  source: "manual" | "webhook" | "cron" | "agent" | "chat";
   originAgentId: string | null;
   originAgentName: string | null;
   conversationId: string | null;

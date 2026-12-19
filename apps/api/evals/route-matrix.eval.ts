@@ -24,7 +24,9 @@ const concretePath = (route: RouteEntry) =>
   route.path.replace(/:[A-Za-z]+/g, SAMPLE_ID);
 
 const MCP = (route: RouteEntry) => route.path === '/mcp';
-const MANAGES_KEYS = (route: RouteEntry) => route.path.startsWith('/api-keys');
+// Routes only a browser session may call: they answer 403 to an API key (spec 025; the chat, spec 040).
+const MANAGES_KEYS = (route: RouteEntry) =>
+  route.path.startsWith('/api-keys') || route.path === '/chat';
 
 function send(
   env: EvalApp,

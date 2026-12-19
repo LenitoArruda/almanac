@@ -7,6 +7,7 @@ import {
   KeyRound,
   LogOut,
   Menu,
+  MessageSquare,
   Plus,
   Webhook,
 } from "lucide-react";
@@ -101,6 +102,7 @@ function AgentIndex() {
 function MainNav() {
   const items = [
     { to: "/agents", label: "Agents", icon: Bot },
+    { to: "/chat", label: "Chat", icon: MessageSquare },
     { to: "/live", label: "Live agents", icon: Activity },
     { to: "/office", label: "3D office", icon: Box },
     { to: "/rag", label: "RAG", icon: BookOpen },

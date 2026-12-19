@@ -38,6 +38,7 @@ import {
 } from './run-admission.js';
 import { validateRunInputSize } from './run-limits.config.js';
 import {
+  type GuardrailCategory,
   RunBlockedError,
   blockedMessage,
   checkAgentInstructions,
@@ -324,11 +325,11 @@ export class AgentsService {
     }
   }
 
-  async run(
-    accountId: string,
-    id: string,
-    payload: unknown,
-  ): Promise<RunResult> {
+  /**
+   * Validates a run payload (shape and the size limits of spec 017) before any
+   * model call; `400` with the field errors otherwise.
+   */
+  parseRunPayload(payload: unknown) {
     const parsed = runAgentSchema.safeParse(payload);
     if (!parsed.success) {
       throw new BadRequestException({
@@ -352,6 +353,59 @@ export class AgentsService {
       });
     }
 
+    return parsed.data;
+  }
+
+  /** Active agents of the account, for the chat router (spec 040). Instructions stay server-side. */
+  async findRoutable(
+    accountId: string,
+  ): Promise<{ id: string; name: string; description: string }[]> {
+    const records = await this.agentsRepository.findAllByOwner(accountId);
+    return records
+      .filter((record) => record.status === 'active')
+      .map((record) => ({
+        id: record.id,
+        name: record.name,
+        description:
+          record.description?.trim() ||
+          record.instructions.trim().slice(0, 200),
+      }));
+  }
+
+  /**
+   * Records a chat prompt the input guardrails refused before any agent was
+   * chosen (spec 040): account, stage and category only, never the content,
+   * like `guardrail_blocked` of a blocked run (spec 018).
+   */
+  recordChatInputBlocked(accountId: string, category: GuardrailCategory): void {
+    this.securityLog?.event('guardrail_blocked', {
+      accountId,
+      stage: 'input',
+      category,
+    });
+  }
+
+  /** Reserves a slot for one routing decision of the chat; a refusal is the generic `429` (spec 040, CA13). */
+  admitRouting(accountId: string): RunLease {
+    try {
+      return this.runAdmission.acquire(accountKeyOf({ ownerId: accountId }));
+    } catch (error) {
+      if (!(error instanceof RunLimitError)) throw error;
+      this.securityLog?.event('run_limit_exceeded', {
+        accountId,
+        reason: `${error.limit}:chat_routing`,
+      });
+      throw tooManyRuns();
+    }
+  }
+
+  async run(
+    accountId: string,
+    id: string,
+    payload: unknown,
+    source: 'manual' | 'chat' = 'manual',
+  ): Promise<RunResult> {
+    const data = this.parseRunPayload(payload);
     const record = await this.getRecordOrThrow(accountId, id);
     if (record.status !== 'active') {
       throw new ConflictException('Only active agents can run');
@@ -361,9 +415,10 @@ export class AgentsService {
     try {
       const result = await this.agentRuntimeService.run(
         record,
-        parsed.data.input,
-        parsed.data.history ?? [],
-        parsed.data.conversationId,
+        data.input,
+        data.history ?? [],
+        data.conversationId,
+        source,
       );
       if (isPendingApproval(result)) {
         return {

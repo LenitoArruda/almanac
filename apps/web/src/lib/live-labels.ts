@@ -23,6 +23,7 @@ export const SOURCE_LABEL: Record<LiveRunSource, string> = {
   webhook: "Webhook",
   cron: "Schedule",
   agent: "Another agent",
+  chat: "Chat",
 };
 
 export function stateTone(state: LiveRunState | null): BadgeTone {

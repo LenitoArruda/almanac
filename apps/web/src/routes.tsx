@@ -8,6 +8,7 @@ import { AgentDetailPage } from "@/pages/agent-detail-page";
 import { CreateAgentPage, EditAgentPage } from "@/pages/agent-form-page";
 import { ApiKeysPage } from "@/pages/api-keys-page";
 import { AgentsListPage } from "@/pages/agents-list-page";
+import { ChatPage } from "@/pages/chat-page";
 import { LiveAgentsPage } from "@/pages/live-agents-page";
 import { LoginPage } from "@/pages/login-page";
 import { RagPage } from "@/pages/rag-page";
@@ -40,6 +41,8 @@ export function createRoutes(options: { initialUser?: AuthUser } = {}) {
                 Component: (await import("@/pages/office-page")).OfficePage,
               }),
             },
+            // Full screen too, no shell: just the conversation (spec 040).
+            { path: "chat", element: <ChatPage /> },
             {
               element: <AppShell />,
               children: [

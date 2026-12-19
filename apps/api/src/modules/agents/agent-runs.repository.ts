@@ -6,7 +6,7 @@ import type { RunState, RunTransition } from './agent-loop.js';
 import type { ConversationTurn } from './agent.types.js';
 import type { GuardrailCategory, GuardrailStage } from './guardrails.js';
 
-export type AgentRunSource = 'manual' | 'webhook' | 'cron' | 'agent';
+export type AgentRunSource = 'manual' | 'webhook' | 'cron' | 'agent' | 'chat';
 export type AgentRunStatus =
   | 'running'
   | 'succeeded'

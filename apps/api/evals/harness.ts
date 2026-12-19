@@ -47,6 +47,9 @@ import { SecurityLog } from '../src/modules/auth/security-log.js';
 import { CacheService } from '../src/modules/cache/cache.service.js';
 import { makeCache } from '../src/modules/cache/cache.fakes.js';
 import { McpService } from '../src/modules/mcp/mcp.service.js';
+import { ChatService } from '../src/modules/chat/chat.service.js';
+import { JevAgentRouter } from '../src/modules/chat/agent-router.js';
+import { AGENT_ROUTER } from '../src/modules/chat/chat.types.js';
 import { TelemetrySnapshotService } from '../src/modules/telemetry/telemetry-snapshot.service.js';
 import { TelemetryService } from '../src/modules/telemetry/telemetry.service.js';
 import { readRagConfig } from '../src/modules/rag/rag.config.js';
@@ -387,6 +390,9 @@ export async function createEvalApp(
       { provide: APP_GUARD, useClass: AuthGuard },
       AgentsService,
       McpService,
+      ChatService,
+      JevAgentRouter,
+      { provide: AGENT_ROUTER, useExisting: JevAgentRouter },
       { provide: TelemetryService, useValue: telemetry },
       TelemetrySnapshotService,
       { provide: AgentsRepository, useValue: agents },

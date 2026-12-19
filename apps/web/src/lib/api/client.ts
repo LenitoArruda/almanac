@@ -46,7 +46,7 @@ type ErrorBody = {
   errors?: unknown;
 };
 
-async function toApiError(response: Response): Promise<ApiError> {
+export async function toApiError(response: Response): Promise<ApiError> {
   const body: ErrorBody = await (response.json() as Promise<ErrorBody>).catch(
     () => ({}),
   );
@@ -149,3 +149,11 @@ export async function apiRequest<T>(
   }
   return (await response.json()) as T;
 }
+
+/** Tells the app that a request answered 401, for calls that do not go through `apiRequest` (streams). */
+export function signalUnauthorized(): void {
+  unauthorizedHandler?.();
+}
+
+export const NETWORK_ERROR = () =>
+  new ApiError({ status: 0, kind: "network", message: NETWORK_MESSAGE });
