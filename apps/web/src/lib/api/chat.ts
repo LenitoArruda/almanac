@@ -11,8 +11,14 @@ export type ChatTurn = { role: "user" | "assistant"; content: string };
 /** Events of `POST /chat` (spec 040); mirrors `chat.types.ts` of the API. */
 export type ChatEvent =
   | { type: "routing" }
-  | { type: "agent"; agentId: string; name: string }
-  | { type: "none"; reason: "no_agents" | "no_match" }
+  | {
+      type: "agent";
+      agentId: string;
+      name: string;
+      /** The router, or the user through a slash command (spec 041). */
+      chosenBy?: "router" | "user";
+    }
+  | { type: "none"; reason: "no_agents" | "no_match" | "agent_unavailable" }
   | { type: "chunk"; text: string }
   | { type: "approval"; agentId: string; runId: string; plan: string }
   | {
@@ -49,7 +55,13 @@ export function parseSseBlock(block: string): ChatEvent | null {
  * opened) and with an `AbortError` when `signal` aborts.
  */
 export async function streamChat(
-  body: { input: string; history: ChatTurn[]; conversationId: string },
+  body: {
+    input: string;
+    history: ChatTurn[];
+    conversationId: string;
+    /** Agent picked with a slash command; the router is skipped (spec 041). */
+    agentId?: string;
+  },
   onEvent: (event: ChatEvent) => void,
   signal: AbortSignal,
 ): Promise<void> {

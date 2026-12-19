@@ -1,4 +1,11 @@
-import { HttpException, Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpException,
+  Inject,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
+import { z } from 'zod';
 import { AgentsService } from '../agents/agents.service.js';
 import { checkRunInput } from '../agents/guardrails.js';
 import {
@@ -8,6 +15,9 @@ import {
   type ChatErrorCode,
   type ChatEvent,
 } from './chat.types.js';
+
+/** Optional agent picked by the user with a slash command (spec 041). */
+const chosenAgentSchema = z.uuid();
 
 /** Size of one streamed piece of text, in characters (cut at a word boundary when possible). */
 const CHUNK_CHARS = 48;
@@ -53,9 +63,26 @@ export class ChatService {
     @Inject(AGENT_ROUTER) private readonly router: AgentRouter,
   ) {}
 
-  /** Throws `400` for a malformed or oversized payload, before anything is sent anywhere. */
+  /**
+   * Throws `400` for a malformed or oversized payload, before anything is sent
+   * anywhere. `agentId` (spec 041) is the agent the user picked with a slash
+   * command; the rest is the usual run payload.
+   */
   validate(payload: unknown) {
-    return this.agents.parseRunPayload(payload);
+    let rest = payload;
+    let agentId: string | undefined;
+    if (typeof payload === 'object' && payload !== null) {
+      const { agentId: raw, ...others } = payload as Record<string, unknown>;
+      rest = others;
+      if (raw !== undefined) {
+        const parsed = chosenAgentSchema.safeParse(raw);
+        if (!parsed.success) {
+          throw new BadRequestException({ message: 'Invalid run payload' });
+        }
+        agentId = parsed.data;
+      }
+    }
+    return { ...this.agents.parseRunPayload(rest), agentId };
   }
 
   async *stream(
@@ -89,44 +116,62 @@ export class ChatService {
       return;
     }
 
-    yield { type: 'routing' };
-    let pickedId: string | null;
-    try {
-      const lease = this.agents.admitRouting(accountId);
+    // A slash command (spec 041) fixes the agent: the router is not called and
+    // nothing leaves for the outside service. Only active agents of the
+    // account count, so another account's or an inactive agent looks the same
+    // as one that does not exist.
+    let picked: { id: string; name: string } | undefined;
+    if (payload.agentId) {
+      picked = candidates.find((candidate) => candidate.id === payload.agentId);
+      if (!picked) {
+        yield { type: 'none', reason: 'agent_unavailable' };
+        yield { type: 'done' };
+        return;
+      }
+    } else {
+      yield { type: 'routing' };
+      let pickedId: string | null;
       try {
-        pickedId = await this.router.choose({
-          prompt: payload.input,
-          history,
-          agents: candidates,
-        });
-      } finally {
-        lease.release();
-      }
-    } catch (caught) {
-      if (caught instanceof HttpException && caught.getStatus() === 429) {
-        yield error(
-          'rate_limited',
-          'Too many requests. Try again in a moment.',
-        );
-      } else {
-        if (!(caught instanceof RouterUnavailableError)) {
-          this.logger.warn('Unexpected routing failure');
+        const lease = this.agents.admitRouting(accountId);
+        try {
+          pickedId = await this.router.choose({
+            prompt: payload.input,
+            history,
+            agents: candidates,
+          });
+        } finally {
+          lease.release();
         }
-        yield error(
-          'router_unavailable',
-          'The assistant could not choose an agent right now. Try again.',
-        );
+      } catch (caught) {
+        if (caught instanceof HttpException && caught.getStatus() === 429) {
+          yield error(
+            'rate_limited',
+            'Too many requests. Try again in a moment.',
+          );
+        } else {
+          if (!(caught instanceof RouterUnavailableError)) {
+            this.logger.warn('Unexpected routing failure');
+          }
+          yield error(
+            'router_unavailable',
+            'The assistant could not choose an agent right now. Try again.',
+          );
+        }
+        return;
       }
-      return;
+      picked = candidates.find((candidate) => candidate.id === pickedId);
+      if (!picked) {
+        yield { type: 'none', reason: 'no_match' };
+        yield { type: 'done' };
+        return;
+      }
     }
-
-    const picked = candidates.find((candidate) => candidate.id === pickedId);
-    if (!picked) {
-      yield { type: 'none', reason: 'no_match' };
-      yield { type: 'done' };
-      return;
-    }
-    yield { type: 'agent', agentId: picked.id, name: picked.name };
+    yield {
+      type: 'agent',
+      agentId: picked.id,
+      name: picked.name,
+      chosenBy: payload.agentId ? 'user' : 'router',
+    };
 
     try {
       const result = await this.agents.run(

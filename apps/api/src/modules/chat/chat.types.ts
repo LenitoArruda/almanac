@@ -38,8 +38,14 @@ export type ChatErrorCode =
 /** Events of the `POST /chat` stream, one SSE message each (the SSE event name is `type`). */
 export type ChatEvent =
   | { type: 'routing' }
-  | { type: 'agent'; agentId: string; name: string }
-  | { type: 'none'; reason: 'no_agents' | 'no_match' }
+  | {
+      type: 'agent';
+      agentId: string;
+      name: string;
+      /** Who picked the agent: the router, or the user through a slash command (spec 041). */
+      chosenBy: 'router' | 'user';
+    }
+  | { type: 'none'; reason: 'no_agents' | 'no_match' | 'agent_unavailable' }
   | { type: 'chunk'; text: string }
   | { type: 'approval'; agentId: string; runId: string; plan: string }
   | { type: 'error'; code: ChatErrorCode; message: string }

@@ -35,7 +35,7 @@ Ao final desta entrega, o usuário logado abre `/chat`, escreve um prompt e vê,
 
 - Persistir conversas ou listar conversas anteriores.
 - Encadear vários agentes numa mesma resposta escolhidos pela JEV (a cadeia por trigger da spec 005 continua como está).
-- Escolher o agente manualmente no chat, anexar arquivos, voz, edição ou regeneração de mensagens.
+- Escolher o agente manualmente no chat (passou a existir pelos slash commands, spec [041](./041-chat-slash-commands.md)), anexar arquivos, voz, edição ou regeneração de mensagens.
 - Renderização avançada (Markdown rico, blocos de código com cópia): texto simples com quebras de linha nesta fase.
 - Acesso ao chat por API key (só sessão do console).
 - Treinar ou ajustar a JEV.

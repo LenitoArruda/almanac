@@ -11,12 +11,14 @@ export type ChatApproval = {
 };
 
 export type ChatMessageModel =
-  | { id: string; role: "user"; text: string }
+  | { id: string; role: "user"; text: string; commandAgent?: string | null }
   | {
       id: string;
       role: "assistant";
       text: string;
       agentName: string | null;
+      /** Who picked the agent: the router (JEV) or the user, with a slash command (spec 041). */
+      chosenBy?: "router" | "user";
       status:
         | "routing"
         | "running"
@@ -49,6 +51,11 @@ export function ChatMessage({
     return (
       <div className="flex justify-end">
         <p className="max-w-[85%] rounded-lg bg-ink px-3.5 py-2 text-sm whitespace-pre-wrap text-surface">
+          {message.commandAgent ? (
+            <span className="mr-2 rounded bg-surface/20 px-1.5 py-0.5 font-mono text-xs">
+              /{message.commandAgent}
+            </span>
+          ) : null}
           {message.text}
         </p>
       </div>
@@ -69,6 +76,7 @@ export function ChatMessage({
         {message.agentName ? (
           <p className="font-mono text-[0.6875rem] tracking-wide text-muted">
             {message.agentName.toUpperCase()}
+            {message.chosenBy === "user" ? " · CHOSEN BY YOU" : ""}
           </p>
         ) : null}
         {working ? (

@@ -123,6 +123,26 @@ Para mudanças no chat (spec 040), com `TYPESAFE_API_KEY` válida, a API e o web
    Resultado: <ok | falha>
 ```
 
+Para os slash commands do chat (spec 041), com ao menos dois agentes ativos (um com espaço ou acento no nome) e um em draft:
+
+```md
+1. Ação: em /chat, digitar `/`
+   Esperado: popup com só os agentes ativos, primeiro destacado; digitar filtra sem diferenciar maiúsculas e acentos
+   Resultado: <ok | falha>
+
+2. Ação: setas para cima/baixo (inclusive no fim e no início da lista) e Enter; repetir com Tab e com clique
+   Esperado: destaque move e dá a volta; o campo recebe `/Nome ` e nada é enviado; foco continua no campo
+   Resultado: <ok | falha>
+
+3. Ação: completar o comando, escrever um pedido e enviar
+   Esperado: sem "Choosing an agent…"; o nome do agente aparece com "CHOSEN BY YOU"; o run aparece no Run history com origem "Chat"
+   Resultado: <ok | falha>
+
+4. Ação: apagar uma letra do comando; Esc com o popup aberto; `/` no meio do texto; desativar o agente em outra aba e enviar
+   Esperado: vira texto comum (JEV decide); Esc fecha mantendo o texto; popup não abre no meio do texto; "That agent is not available…"
+   Resultado: <ok | falha>
+```
+
 Para mudanças no escritório 3D (spec 027):
 
 ```md

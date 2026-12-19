@@ -72,7 +72,11 @@ export function useChat() {
           patch(id, () => ({ status: "routing" }));
           break;
         case "agent":
-          patch(id, () => ({ agentName: event.name, status: "running" }));
+          patch(id, () => ({
+            agentName: event.name,
+            chosenBy: event.chosenBy ?? "router",
+            status: "running",
+          }));
           break;
         case "none":
           patch(id, () => ({
@@ -81,7 +85,9 @@ export function useChat() {
             notice:
               event.reason === "no_agents"
                 ? "You have no active agents yet."
-                : "No agent fits that request. Try rephrasing it, or create an agent for it.",
+                : event.reason === "agent_unavailable"
+                  ? "That agent is not available. It may be inactive or removed."
+                  : "No agent fits that request. Try rephrasing it, or create an agent for it.",
           }));
           break;
         case "chunk":
@@ -121,20 +127,27 @@ export function useChat() {
   );
 
   const send = useCallback(
-    async (raw: string) => {
+    async (raw: string, command?: { id: string; name: string }) => {
       const text = raw.trim();
       if (!text || abortRef.current) return;
       const history = toHistory(messagesRef.current);
       const assistantId = newId();
       setMessages((current) => [
         ...current,
-        { id: newId(), role: "user", text },
+        {
+          id: newId(),
+          role: "user",
+          text,
+          commandAgent: command?.name ?? null,
+        },
         {
           id: assistantId,
           role: "assistant",
           text: "",
-          agentName: null,
-          status: "routing",
+          agentName: command?.name ?? null,
+          chosenBy: command ? "user" : "router",
+          // A command skips the router: no "choosing an agent" step (spec 041, CA7).
+          status: command ? "running" : "routing",
           notice: null,
           noAgents: false,
           approval: null,
@@ -145,7 +158,12 @@ export function useChat() {
       setBusy(true);
       try {
         await streamChat(
-          { input: text, history, conversationId: conversationId.current },
+          {
+            input: text,
+            history,
+            conversationId: conversationId.current,
+            ...(command ? { agentId: command.id } : {}),
+          },
           (event) => applyEvent(assistantId, event),
           controller.signal,
         );

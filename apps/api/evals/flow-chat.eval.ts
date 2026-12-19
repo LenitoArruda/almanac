@@ -153,6 +153,40 @@ describe('chat', () => {
     expect(await flow.history(id)).toEqual([]);
   });
 
+  it('[flow:chat] runs the agent picked with a slash command without calling the JEV, and never one that is inactive or of another account (spec 041)', async () => {
+    await flow.createAgent({ name: 'First', description: 'first' });
+    const wanted = await flow.createAgent({ name: 'Wanted' });
+    const sleeping = await flow.createAgent({
+      name: 'Asleep',
+      status: 'draft',
+    });
+    generate.mockResolvedValueOnce(say('Done by Wanted.'));
+
+    const chosen = await send({ input: 'do it', agentId: wanted });
+    expect(systemOne).not.toHaveBeenCalled();
+    expect(chosen.events[0]).toMatchObject({
+      type: 'agent',
+      agentId: wanted,
+      chosenBy: 'user',
+    });
+    expect(chosen.events.map((event) => event.type)).not.toContain('routing');
+    expect((await flow.history(wanted))[0]).toMatchObject({ source: 'chat' });
+
+    const inactive = await send({ input: 'do it', agentId: sleeping });
+    expect(inactive.events).toEqual([
+      { type: 'none', reason: 'agent_unavailable' },
+      { type: 'done' },
+    ]);
+
+    const other = await signUpAndLogin(flow.env, 'other-slash@example.com');
+    const foreign = await send({ input: 'do it', agentId: wanted }, other);
+    expect(JSON.stringify(foreign.events)).not.toContain('Wanted');
+    expect(generate).toHaveBeenCalledTimes(1);
+
+    const malformed = await send({ input: 'do it', agentId: 'nope' });
+    expect(malformed.status).toBe(400);
+  });
+
   it('[flow:chat] treats a label the JEV made up as no agent', async () => {
     await flow.createAgent();
     picks('a99');

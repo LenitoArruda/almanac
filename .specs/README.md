@@ -60,3 +60,4 @@ Uma spec está pronta para implementação quando:
 - [`038-agents-office-game-room-play.md`](./038-agents-office-game-room-play.md) — Jogar sozinho ou em dupla na sala de jogos. Fatia 3 de 4. `approved`
 - [`039-agents-office-phone-on-task.md`](./039-agents-office-phone-on-task.md) — Tarefa chegando: celular a caminho da mesa; dormindo, só acorda e usa o PC. Fatia 3 de 4. `approved`
 - [`040-chat-agent-router.md`](./040-chat-agent-router.md) — Página `/chat` (sem cabeçalho/rodapé, botão de voltar para `/agents`, link no menu): a JEV (TypeSafe AI) escolhe o agente ativo da conta, o run executa e a resposta chega em streaming. `done` (CA18, verificação real com a JEV, pendente)
+- [`041-chat-slash-commands.md`](./041-chat-slash-commands.md) — Slash commands no `/chat`: `/` abre popup com os agentes ativos da conta, filtro ao digitar, setas, Enter completa o comando e o agente escolhido executa sem passar pela JEV. `done` (QA manual no navegador pendente)
