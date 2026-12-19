@@ -5,17 +5,19 @@ import { AgentMemoryService } from './agent-memory.service.js';
 import { FakeMemoryStore } from './memory-store.fake.js';
 
 const generate = vi.fn();
-vi.mock('@mastra/core/agent', () => ({
-  Agent: class {
-    generate = generate;
-  },
-}));
+vi.mock('@mastra/core/agent', async () => {
+  const { mockAgentClass } = await import('./agent-model.testing.js');
+  return { Agent: mockAgentClass(() => generate) };
+});
 
 const { AgentRuntimeService, isPendingApproval, buildPlanningPrompt } =
   await import('./agent-runtime.service.js');
 
+const OWNER = '99999999-9999-4999-8999-999999999999';
+
 const agent: AgentRecord = {
   id: '11111111-1111-4111-8111-111111111111',
+  ownerId: OWNER,
   name: 'A',
   description: null,
   instructions: 'i',
@@ -62,6 +64,7 @@ const pendingRun = (overrides: Partial<PendingRun> = {}): PendingRun => ({
   conversationId: null,
   originAgentId: null,
   originDepth: null,
+  usage: null,
   ...overrides,
 });
 
@@ -164,7 +167,7 @@ describe('AgentRuntimeService approval (spec 015)', () => {
   it('approve executes the same run with the plan and continues the timeline (CA6)', async () => {
     generate.mockResolvedValue(final('done'));
 
-    await expect(service.approve(agent, 'run-1')).resolves.toBe('done');
+    await expect(service.approve(agent, 'run-1', OWNER)).resolves.toBe('done');
 
     expect(repository.start).not.toHaveBeenCalled();
     expect(generate).toHaveBeenCalledTimes(1);
@@ -189,6 +192,15 @@ describe('AgentRuntimeService approval (spec 015)', () => {
     });
   });
 
+  it('records who approved the run when claiming it (spec 016, CA10)', async () => {
+    generate.mockResolvedValue(final('ok'));
+    const decider = '77777777-7777-4777-8777-777777777777';
+
+    await service.approve(agent, 'run-1', decider);
+
+    expect(repository.claimApproval).toHaveBeenCalledWith('run-1', decider);
+  });
+
   it('approve in single shot appends the plan to the answer request', async () => {
     generate.mockResolvedValue({ text: 'answer' });
     const single = {
@@ -197,7 +209,9 @@ describe('AgentRuntimeService approval (spec 015)', () => {
       tools: [],
     };
 
-    await expect(service.approve(single, 'run-1')).resolves.toBe('answer');
+    await expect(service.approve(single, 'run-1', OWNER)).resolves.toBe(
+      'answer',
+    );
 
     expect(generate.mock.calls[0]?.[0]).toContain('do it');
     expect(generate.mock.calls[0]?.[0]).toContain('APPROVED PLAN');
@@ -206,7 +220,7 @@ describe('AgentRuntimeService approval (spec 015)', () => {
   it('approve does not plan again even if the toggle is still on', async () => {
     generate.mockResolvedValue(final('ok'));
 
-    await service.approve(agent, 'run-1');
+    await service.approve(agent, 'run-1', OWNER);
 
     expect(repository.awaitApproval).not.toHaveBeenCalled();
   });
@@ -228,6 +242,7 @@ describe('AgentRuntimeService approval (spec 015)', () => {
     await service.approve(
       { ...agent, trigger: { agent: { enabled: true, agentId: 'b' } } },
       'run-1',
+      OWNER,
     );
 
     expect(generate.mock.calls[0]?.[0]).toContain('User: hi');
@@ -240,7 +255,7 @@ describe('AgentRuntimeService approval (spec 015)', () => {
       pendingRun({ status: 'succeeded' }),
     );
 
-    await expect(service.approve(agent, 'run-1')).rejects.toMatchObject({
+    await expect(service.approve(agent, 'run-1', OWNER)).rejects.toMatchObject({
       status: 409,
     });
     expect(generate).not.toHaveBeenCalled();
@@ -248,13 +263,13 @@ describe('AgentRuntimeService approval (spec 015)', () => {
 
   it('approve is 404 for a missing run or one of another agent (CA8)', async () => {
     repository.findPending.mockResolvedValueOnce(null);
-    await expect(service.approve(agent, 'run-1')).rejects.toMatchObject({
+    await expect(service.approve(agent, 'run-1', OWNER)).rejects.toMatchObject({
       status: 404,
     });
     repository.findPending.mockResolvedValueOnce(
       pendingRun({ agentId: 'other' }),
     );
-    await expect(service.approve(agent, 'run-1')).rejects.toMatchObject({
+    await expect(service.approve(agent, 'run-1', OWNER)).rejects.toMatchObject({
       status: 404,
     });
   });
@@ -262,7 +277,7 @@ describe('AgentRuntimeService approval (spec 015)', () => {
   it('two approvals run once: the loser of the claim gets 409 (CA8)', async () => {
     repository.claimApproval.mockResolvedValue(false);
 
-    await expect(service.approve(agent, 'run-1')).rejects.toMatchObject({
+    await expect(service.approve(agent, 'run-1', OWNER)).rejects.toMatchObject({
       status: 409,
     });
     expect(generate).not.toHaveBeenCalled();
@@ -270,7 +285,7 @@ describe('AgentRuntimeService approval (spec 015)', () => {
 
   it('approve of a draft agent is refused without claiming the run (CA12)', async () => {
     await expect(
-      service.approve({ ...agent, status: 'draft' }, 'run-1'),
+      service.approve({ ...agent, status: 'draft' }, 'run-1', OWNER),
     ).rejects.toMatchObject({ status: 409 });
     expect(repository.claimApproval).not.toHaveBeenCalled();
   });
@@ -279,35 +294,37 @@ describe('AgentRuntimeService approval (spec 015)', () => {
     generate.mockResolvedValue(final('ok'));
 
     await expect(
-      service.approve({ ...agent, requiresApproval: false }, 'run-1'),
+      service.approve({ ...agent, requiresApproval: false }, 'run-1', OWNER),
     ).resolves.toBe('ok');
   });
 
   it('reject executes nothing and records the reason (CA7)', async () => {
-    await service.reject(agent, 'run-1', 'too risky');
+    await service.reject(agent, 'run-1', OWNER, 'too risky');
 
     expect(generate).not.toHaveBeenCalled();
     expect(repository.reject).toHaveBeenCalledWith(
       'run-1',
       'too risky',
       expect.objectContaining({ from: 'awaiting_approval', to: 'rejected' }),
+      OWNER,
     );
   });
 
   it('reject works for a draft agent and without reason (CA12c)', async () => {
-    await service.reject({ ...agent, status: 'draft' }, 'run-1');
+    await service.reject({ ...agent, status: 'draft' }, 'run-1', OWNER);
 
     expect(repository.reject).toHaveBeenCalledWith(
       'run-1',
       null,
       expect.objectContaining({ to: 'rejected' }),
+      OWNER,
     );
   });
 
   it('reject is 409 when already decided (CA8)', async () => {
     repository.reject.mockResolvedValue(false);
 
-    await expect(service.reject(agent, 'run-1')).rejects.toMatchObject({
+    await expect(service.reject(agent, 'run-1', OWNER)).rejects.toMatchObject({
       status: 409,
     });
   });

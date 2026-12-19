@@ -85,7 +85,8 @@ export type RunState =
   | "iterating"
   | "achieved"
   | "exhausted"
-  | "failed";
+  | "failed"
+  | "blocked";
 
 export type RunTransition = {
   from: RunState | null;
@@ -97,16 +98,24 @@ export type RunTransition = {
   observation?: string;
   /** Cache layer that served this step (spec 014); absent when the origin answered. */
   cache?: "redis" | "postgres";
+  /** The model reply of this step was cut by the output token limit (spec 017). */
+  truncated?: boolean;
 };
 
 export type AgentRun = {
   id: string;
   agentId: string;
-  source: "manual" | "webhook" | "cron" | "agent";
+  source: "manual" | "webhook" | "cron" | "agent" | "chat";
   originAgentId: string | null;
   originAgentName: string | null;
   conversationId: string | null;
-  status: "running" | "succeeded" | "failed" | "awaiting_approval" | "rejected";
+  status:
+    | "running"
+    | "succeeded"
+    | "failed"
+    | "awaiting_approval"
+    | "rejected"
+    | "blocked";
   input: string;
   output: string | null;
   error: string | null;
@@ -121,6 +130,21 @@ export type AgentRun = {
   approvalDecision: "approved" | "rejected" | null;
   decidedAt: string | null;
   rejectionReason: string | null;
+  /**
+   * Tokens the run consumed (spec 017). Absent or null for runs from before the
+   * limits existed; `tokensEstimated` means the provider gave no count.
+   */
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  tokensEstimated?: boolean | null;
+  /** Some generation of the run was cut by the output token limit. */
+  outputTruncated?: boolean | null;
+  /**
+   * Set only for runs a guardrail blocked (spec 018): where (`input` or
+   * `output`) and why. The blocked content is never stored.
+   */
+  blockedStage?: "input" | "output" | null;
+  blockedCategory?: string | null;
 };
 
 export type ConversationTurn = { role: "user" | "assistant"; content: string };
@@ -155,3 +179,25 @@ export type RagDocument = {
 export type RagFileResult =
   | { name: string; status: "ingested"; document: RagDocument }
   | { name: string; status: "rejected" | "failed"; reason: string };
+
+export type AuthUser = {
+  id: string;
+  email: string;
+};
+
+export type ApiKeyStatus = "active" | "revoked" | "expired";
+
+/** An API key as listed: never carries the secret (spec 025). */
+export type ApiKey = {
+  id: string;
+  name: string;
+  hint: string;
+  status: ApiKeyStatus;
+  createdAt: string;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
+};
+
+/** The create response: the only time the full key is returned. */
+export type CreatedApiKey = ApiKey & { key: string };

@@ -1,9 +1,12 @@
-import { RagService } from '../rag/rag.service.js';
+import { RagService, type RagScope } from '../rag/rag.service.js';
 import { CacheService } from '../cache/cache.service.js';
+import { AccountDirectory } from '../auth/account-directory.js';
+import { SecurityLog } from '../auth/security-log.js';
 import {
   ConflictException,
   Injectable,
   Logger,
+  Optional,
   NotFoundException,
 } from '@nestjs/common';
 import { Agent } from '@mastra/core/agent';
@@ -15,11 +18,13 @@ import {
   executeTool,
   validateToolCall,
 } from '../tools/tools.registry.js';
+import { createIssueQuota } from '../tools/github-issue.tool.js';
 import { AgentsRepository } from './agents.repository.js';
 import {
   AgentRunsRepository,
   type AgentRunSource,
   type PendingRun,
+  type RunUsage,
 } from './agent-runs.repository.js';
 import {
   AgentMemoryService,
@@ -29,6 +34,18 @@ import {
 } from './agent-memory.service.js';
 import { maskSecrets } from './secrets.js';
 import {
+  OutputVerificationError,
+  RunBlockedError,
+  WITHHELD_INPUT,
+  checkAgentInstructions,
+  checkOutput,
+  checkRunInput,
+  detectCredentials,
+  type GuardrailCategory,
+  type GuardrailStage,
+} from './guardrails.js';
+import { OutputRuleVerifier } from './output-rule-verifier.js';
+import {
   runAgentLoop,
   type CacheLayerName,
   type LoopDecision,
@@ -37,6 +54,18 @@ import {
   type LoopSnapshot,
   type RunTransition,
 } from './agent-loop.js';
+import {
+  RunAdmission,
+  RunLimitError,
+  accountKeyOf,
+  type RunLease,
+} from './run-admission.js';
+import { RunDeadline } from './run-deadline.js';
+import { LimitReachedError, type RunLimits } from './run-limits.config.js';
+import { TokenMeter } from './run-meter.js';
+import { RunTelemetry } from '../telemetry/run-telemetry.js';
+import type { ChainRefusalReason } from '../telemetry/telemetry.types.js';
+import { TelemetryService } from '../telemetry/telemetry.service.js';
 
 export type AgentInvocationInput = {
   source: 'webhook' | 'cron';
@@ -46,13 +75,60 @@ export type AgentInvocationInput = {
 const MAX_STORED_ERROR = 500;
 const MAX_STORED_VALUE = 2000;
 const DEFAULT_MAX_ITERATIONS = 10;
-const DEFAULT_MAX_DURATION_MS = 120_000;
 const DEFAULT_CHAIN_MAX_DEPTH = 5;
 const MAX_STORED_PLAN = 10_000;
 const MAX_REJECTION_REASON = 500;
 
 /** Set when a run was started by another agent's trigger (spec 005). */
 export type RunOrigin = { agentId: string; depth: number };
+
+/** Per-run limits handed to every model call made on behalf of the run (spec 017). */
+type RunBounds = {
+  limits: RunLimits;
+  meter: TokenMeter;
+  deadline: RunDeadline;
+  /** Some generation of the run was cut by the output token limit. */
+  truncated: boolean;
+};
+
+/** Characters sent to the model in one generation, for the token estimate. */
+function inputChars(
+  instructions: string,
+  input: Parameters<Agent['generate']>[0],
+): number {
+  if (typeof input === 'string') return instructions.length + input.length;
+  if (Array.isArray(input)) {
+    return (
+      instructions.length +
+      input.reduce(
+        (sum, item) =>
+          sum +
+          (typeof item === 'string'
+            ? item.length
+            : typeof (item as { content?: unknown }).content === 'string'
+              ? (item as { content: string }).content.length
+              : JSON.stringify(item).length),
+        0,
+      )
+    );
+  }
+  return instructions.length + JSON.stringify(input).length;
+}
+
+/** Tokens of this run so far plus what an earlier phase (the plan) already used. */
+function usageOf(
+  meter: TokenMeter,
+  truncated: boolean,
+  previous?: RunUsage | null,
+): RunUsage {
+  const now = meter.tokens;
+  return {
+    inputTokens: now.inputTokens + (previous?.inputTokens ?? 0),
+    outputTokens: now.outputTokens + (previous?.outputTokens ?? 0),
+    tokensEstimated: now.estimated || (previous?.tokensEstimated ?? false),
+    outputTruncated: truncated || (previous?.outputTruncated ?? false),
+  };
+}
 
 /** A run that stopped after planning and waits for a human decision (spec 015). */
 export type PendingApproval = { pending: true; runId: string; plan: string };
@@ -314,7 +390,31 @@ export class AgentRuntimeService {
     private readonly memoryService: AgentMemoryService,
     private readonly ragService?: RagService,
     private readonly cacheService?: CacheService,
+    private readonly accountDirectory?: AccountDirectory,
+    private readonly runAdmission: RunAdmission = new RunAdmission(),
+    private readonly securityLog?: SecurityLog,
+    private readonly ruleVerifier: OutputRuleVerifier = new OutputRuleVerifier(),
+    @Optional() private readonly telemetry?: TelemetryService,
   ) {}
+
+  /** Live telemetry of one run (spec 026); nothing without a recorded run. */
+  private telemetryFor(
+    agent: AgentRecord,
+    runId: string | null,
+    source: AgentRunSource,
+    origin?: { agentId: string } | null,
+    startedAt?: string,
+  ): RunTelemetry | undefined {
+    if (!runId || !this.telemetry) return undefined;
+    return new RunTelemetry(this.telemetry, {
+      accountId: agent.ownerId,
+      agentId: agent.id,
+      runId,
+      source,
+      originAgentId: origin?.agentId ?? null,
+      ...(startedAt ? { startedAt } : {}),
+    });
+  }
 
   private get chainMaxDepth(): number {
     return positiveInt(
@@ -330,11 +430,51 @@ export class AgentRuntimeService {
     );
   }
 
-  private get maxDurationMs(): number {
-    return positiveInt(
-      process.env.AGENT_LOOP_MAX_DURATION_MS,
-      DEFAULT_MAX_DURATION_MS,
-    );
+  /** Limits of a run, read from the environment each time (spec 017, CA8). */
+  private get limits(): RunLimits {
+    return this.runAdmission.limits;
+  }
+
+  /**
+   * A fresh token budget and time limit. Every execution gets its own, so the
+   * wait for a human decision never counts and an approved run starts whole (CA7).
+   */
+  private newBounds(): RunBounds {
+    const limits = this.limits;
+    return {
+      limits,
+      meter: new TokenMeter(limits.tokenBudget),
+      deadline: new RunDeadline(limits.maxDurationMs),
+      truncated: false,
+    };
+  }
+
+  /**
+   * Admission of a run nobody waits on (cron, agent chain): one that exceeds a
+   * limit is dropped and recorded in the security log, never queued (spec 017, CA5).
+   */
+  private admitOrDrop(
+    agent: AgentRecord,
+    source: 'cron' | 'agent',
+  ): RunLease | null {
+    try {
+      return this.runAdmission.acquire(accountKeyOf(agent));
+    } catch (error) {
+      if (!(error instanceof RunLimitError)) throw error;
+      this.securityLog?.event('run_limit_exceeded', {
+        ...(agent.ownerId ? { accountId: agent.ownerId } : {}),
+        reason: `${error.limit}:${source}`,
+      });
+      this.logger.warn(
+        `Agent ${agent.id} ${source} run dropped: ${error.limit}`,
+      );
+      return null;
+    }
+  }
+
+  /** Cache partition of the agent's account; agents from before accounts share one (spec 016). */
+  private cacheAccount(agent: AgentRecord): string {
+    return agent.ownerId ?? 'legacy';
   }
 
   /** Mastra is used only as the model client: one generation per decision, no tools. */
@@ -349,24 +489,40 @@ export class AgentRuntimeService {
 
   /**
    * One model generation, served from the cache when the same input was already
-   * answered (spec 014). An empty reply is never cached.
+   * answered (spec 014). An empty or truncated reply is never cached. Every
+   * call is bounded (spec 017): no new call after the token budget, the output
+   * capped per generation, aborted at the run's time limit, and its tokens
+   * counted (a cache hit costs none).
    */
   private async generate(
     agent: AgentRecord,
     model: Agent,
     mode: 'single_shot' | 'loop' | 'plan',
     input: Parameters<Agent['generate']>[0],
-  ): Promise<{ text: string; cache?: CacheLayerName }> {
-    const call = async () => ({
-      text: (
-        await model.generate(input, {
-          modelSettings: { temperature: agent.temperature },
-        })
-      ).text,
-    });
+    bounds: RunBounds,
+  ): Promise<{ text: string; cache?: CacheLayerName; truncated?: boolean }> {
+    bounds.meter.ensureAvailable();
+    const call = async () => {
+      const result = await model.generate(input, {
+        modelSettings: {
+          temperature: agent.temperature,
+          maxOutputTokens: bounds.limits.maxOutputTokens,
+        },
+        abortSignal: bounds.deadline.signal,
+      });
+      bounds.meter.record(result.totalUsage ?? result.usage, {
+        input: inputChars(agent.instructions, input),
+        output: result.text.length,
+      });
+      return {
+        text: result.text,
+        ...(result.finishReason === 'length' ? { truncated: true } : {}),
+      };
+    };
     if (!this.cacheService) return call();
     const { value, source } = await this.cacheService.getOrCompute(
       'llm',
+      this.cacheAccount(agent),
       {
         agentId: agent.id,
         model: agent.model,
@@ -374,9 +530,17 @@ export class AgentRuntimeService {
         instructions: agent.instructions,
         mode,
         input,
+        maxOutputTokens: bounds.limits.maxOutputTokens,
       },
       call,
-      { cacheable: (reply) => reply.text.trim().length > 0 },
+      {
+        // A reply with a credential will be blocked, so it must not be stored
+        // either (the cache only masks `sk-` keys and `Bearer` tokens).
+        cacheable: (reply) =>
+          reply.text.trim().length > 0 &&
+          !reply.truncated &&
+          !detectCredentials(reply.text),
+      },
     );
     return source === 'origin' ? value : { ...value, cache: source };
   }
@@ -393,6 +557,22 @@ export class AgentRuntimeService {
     conversation: ConversationTurn[] = [],
     conversationId?: string,
   ): Promise<string | PendingApproval> {
+    // Input guardrails come first (spec 018, CA1): nothing below runs for a
+    // blocked input, so no model call, tool, cache access or stored content.
+    const refused =
+      checkRunInput(prompt, conversation) ??
+      (checkAgentInstructions(agent.instructions)
+        ? 'agent_instructions'
+        : null);
+    if (refused) {
+      throw await this.blockInput(
+        agent,
+        source,
+        refused,
+        origin,
+        conversationId,
+      );
+    }
     if (agent.requiresApproval) {
       return this.planForApproval(
         agent,
@@ -438,6 +618,8 @@ export class AgentRuntimeService {
       // Without a stored run there is nothing a human could approve later.
       throw new AgentRunFailedError('Could not record the run for approval');
     }
+    const tel = this.telemetryFor(agent, runId, source, origin);
+    tel?.started();
     const transitions: RunTransition[] = [];
     const move = (
       from: RunTransition['from'],
@@ -455,25 +637,67 @@ export class AgentRuntimeService {
       });
     };
     move(null, 'planning', 'run started; approval required');
-    await this.recordProgress(runId, agent, {
-      state: 'planning',
-      iterations: 0,
-      transitions: [...transitions],
-    });
+    await this.recordProgress(
+      runId,
+      agent,
+      {
+        state: 'planning',
+        iterations: 0,
+        transitions: [...transitions],
+      },
+      tel,
+    );
+    const bounds = this.newBounds();
     try {
-      const tools =
-        agent.executionMode === 'loop'
-          ? describeEnabledTools(effectiveToolIds(agent.tools))
-          : [];
-      const result = await this.generate(
-        agent,
-        this.buildAgent(agent),
-        'plan',
-        buildPlanningPrompt(prompt, tools, conversation),
+      const tools = describeEnabledTools(effectiveToolIds(agent.tools));
+      const result = await bounds.deadline.race(
+        this.generate(
+          agent,
+          this.buildAgent(agent),
+          'plan',
+          buildPlanningPrompt(prompt, tools, conversation),
+          bounds,
+        ),
       );
+      if (result.truncated) {
+        // A human cannot approve a plan that was cut off (spec 017, CA2).
+        bounds.truncated = true;
+        throw new AgentRunFailedError(
+          'The plan was cut off by the output token limit',
+        );
+      }
       const plan = clipPlan(result.text);
       if (plan.length === 0) {
         throw new AgentRunFailedError('The model returned an empty plan');
+      }
+      // The raw text is checked: clipping the plan would mask a credential first.
+      const blocked = await this.reviewOutput(agent, result.text, bounds);
+      if (blocked) {
+        move(
+          'planning',
+          'blocked',
+          `output blocked by a guardrail (${blocked.category})`,
+        );
+        await this.runsRepository
+          .finish(runId, {
+            state: 'blocked',
+            iterations: 0,
+            transitions,
+            status: 'blocked',
+            durationMs: Date.now() - startedAt,
+            usage: usageOf(bounds.meter, bounds.truncated),
+            block: { stage: 'output', category: blocked.category },
+          })
+          .catch((recordError: unknown) => this.warnRecord(agent, recordError));
+        tel?.finish({
+          state: 'blocked',
+          transitions,
+          durationMs: Date.now() - startedAt,
+          iterations: 0,
+          block: { stage: 'output', category: blocked.category },
+        });
+        this.reportBlocked(agent, runId, 'output', blocked.category);
+        throw new RunBlockedError('output', blocked.category);
       }
       move(
         'planning',
@@ -485,28 +709,45 @@ export class AgentRuntimeService {
         plan,
         transitions,
         durationMs: Date.now() - startedAt,
+        usage: usageOf(bounds.meter, bounds.truncated),
       });
+      const parked = transitions[transitions.length - 1];
+      if (parked) tel?.transition(parked);
       this.logger.log(
         `Agent ${agent.id} (${agent.name}) via ${source} is waiting for approval (run ${runId})`,
       );
       return { pending: true, runId, plan };
     } catch (error) {
-      move('planning', 'failed', 'unrecoverable error');
+      // Already recorded as blocked above; the plan never parks (spec 018, CA9).
+      if (error instanceof RunBlockedError) throw error;
+      // Time or token budget reached while planning: exhausted, not failed (spec 017, CA6).
+      const limit = error instanceof LimitReachedError ? error : null;
+      if (limit) move('planning', 'exhausted', limit.reason);
+      else move('planning', 'failed', 'unrecoverable error');
       try {
         await this.runsRepository.finish(runId, {
-          state: 'failed',
+          state: limit ? 'exhausted' : 'failed',
           iterations: 0,
           transitions,
           status: 'failed',
-          error: sanitizeRunError(error),
+          error: limit ? limit.reason : sanitizeRunError(error),
           durationMs: Date.now() - startedAt,
+          usage: usageOf(bounds.meter, bounds.truncated),
         });
       } catch (recordError) {
         this.warnRecord(agent, recordError);
       }
+      tel?.finish({
+        state: limit ? 'exhausted' : 'failed',
+        transitions,
+        durationMs: Date.now() - startedAt,
+        iterations: 0,
+      });
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`Agent ${agent.id} planning failed: ${message}`);
-      throw error;
+      throw limit ? new AgentRunFailedError(limit.reason) : error;
+    } finally {
+      bounds.deadline.dispose();
     }
   }
 
@@ -514,12 +755,20 @@ export class AgentRuntimeService {
    * Approves a pending run and executes it with the original input, history
    * and origin. Throws 404/409 when the run cannot be approved (spec 015).
    */
-  async approve(agent: AgentRecord, runId: string): Promise<string> {
+  async approve(
+    agent: AgentRecord,
+    runId: string,
+    decidedBy: string,
+  ): Promise<string> {
     const pending = await this.findPendingOrThrow(agent, runId);
     if (agent.status !== 'active') {
       throw new ConflictException('Only active agents can run');
     }
-    if (!(await this.runsRepository.claimApproval(runId))) {
+    // The instructions may have changed since the plan was written (spec 018, CA4).
+    if (checkAgentInstructions(agent.instructions)) {
+      throw await this.blockPending(agent, pending, 'agent_instructions');
+    }
+    if (!(await this.runsRepository.claimApproval(runId, decidedBy))) {
       throw new ConflictException('Run is not awaiting approval');
     }
     const origin: RunOrigin | undefined =
@@ -541,22 +790,41 @@ export class AgentRuntimeService {
   async reject(
     agent: AgentRecord,
     runId: string,
+    decidedBy: string,
     reason?: string,
   ): Promise<void> {
-    await this.findPendingOrThrow(agent, runId);
+    const pending = await this.findPendingOrThrow(agent, runId);
     const stored = reason
       ? maskSecrets(reason).slice(0, MAX_REJECTION_REASON)
       : null;
-    const rejected = await this.runsRepository.reject(runId, stored, {
+    const transition: RunTransition = {
       from: 'awaiting_approval',
       to: 'rejected',
       reason: stored ? `plan rejected: ${stored}` : 'plan rejected by a human',
       at: new Date().toISOString(),
       iteration: null,
-    });
+    };
+    const rejected = await this.runsRepository.reject(
+      runId,
+      stored,
+      transition,
+      decidedBy,
+    );
     if (!rejected) {
       throw new ConflictException('Run is not awaiting approval');
     }
+    this.telemetryFor(
+      agent,
+      runId,
+      pending.source,
+      pending.originAgentId ? { agentId: pending.originAgentId } : null,
+      pending.transitions[0]?.at,
+    )?.finish({
+      state: 'rejected',
+      transitions: [...pending.transitions, transition],
+      durationMs: 0,
+      iterations: 0,
+    });
   }
 
   private async findPendingOrThrow(
@@ -584,45 +852,100 @@ export class AgentRuntimeService {
     resume?: PendingRun,
   ): Promise<string> {
     const startedAt = Date.now();
+    const bounds = this.newBounds();
+    try {
+      return await this.runLoopBounded(
+        agent,
+        source,
+        prompt,
+        origin,
+        conversation,
+        conversationId,
+        resume,
+        bounds,
+        startedAt,
+      );
+    } finally {
+      bounds.deadline.dispose();
+    }
+  }
+
+  private async runLoopBounded(
+    agent: AgentRecord,
+    source: AgentRunSource,
+    prompt: string,
+    origin: RunOrigin | undefined,
+    conversation: ConversationTurn[],
+    conversationId: string | undefined,
+    resume: PendingRun | undefined,
+    bounds: RunBounds,
+    startedAt: number,
+  ): Promise<string> {
+    const { limits, meter, deadline } = bounds;
     const plan = resume?.plan ?? undefined;
     const runId = resume
       ? resume.id
       : await this.startRecord(agent, source, prompt, origin, conversationId);
+    const tel = this.telemetryFor(
+      agent,
+      runId,
+      source,
+      origin,
+      resume?.transitions[0]?.at,
+    );
+    // An approved run already announced itself when it started planning.
+    if (!resume) tel?.started();
     const model = this.buildAgent(agent);
     // Notes live only in this run's handle and are dropped when it ends (spec 012).
     const runMemory = this.memoryService.forRun(agent.id);
+    // Issues this run creates are counted here, once per run (spec 020, CA6).
+    const issueQuota = createIssueQuota();
     // With rag.* enabled the agent may only search the RAG (spec 013).
     const activeTools = effectiveToolIds(agent.tools);
+    // Single shot with tools enabled needs the observe/act loop to use them.
+    const toolLoop = agent.executionMode === 'loop' || activeTools.length > 0;
     // Cache layer that answered the last rag.search of this run (spec 014).
     let actCache: CacheLayerName | undefined;
     const ragService = this.ragService;
-    const rag = ragService
+    // The agent only ever sees the documents of its own account (spec 016, CA9).
+    const ragScope: RagScope | undefined = ragService
       ? {
-          search: async (query: string, topK?: number) => {
-            const { hits, cache } = await ragService.searchWithSource(
-              query,
-              topK,
-            );
-            actCache = cache;
-            return hits;
-          },
-          listSources: () => ragService.listSources(),
+          account: this.cacheAccount(agent),
+          namespace:
+            (await this.accountDirectory?.ragNamespaceOf(agent.ownerId)) ?? '',
         }
       : undefined;
+    const rag =
+      ragService && ragScope
+        ? {
+            search: async (query: string, topK?: number) => {
+              const { hits, cache } = await ragService.searchWithSource(
+                ragScope,
+                query,
+                topK,
+              );
+              actCache = cache;
+              return hits;
+            },
+            listSources: () => ragService.listSources(ragScope),
+          }
+        : undefined;
 
     const outcome = await runAgentLoop({
       objective: prompt,
-      // Single shot is one generation; loop mode honours the agent's own limit.
-      maxIterations:
-        agent.executionMode === 'loop'
-          ? Math.min(agent.maxIterations, this.maxIterations)
-          : 1,
-      maxDurationMs: this.maxDurationMs,
+      // Plain single shot is one generation; the tool loop honours the agent's own limit.
+      maxIterations: toolLoop
+        ? Math.min(agent.maxIterations, this.maxIterations)
+        : 1,
+      maxDurationMs: limits.maxDurationMs,
+      deadline,
+      ensureTokens: () => meter.ensureAvailable(),
+      verifyFinal: (answer) => this.reviewOutput(agent, answer, bounds),
       now: Date.now,
       clip: clipStoredValue,
       sanitizeArgs: sanitizeStoredArgs,
       decide: async ({ objective, history }) => {
-        if (agent.executionMode === 'single_shot') {
+        if (!toolLoop) {
           // One plain generation, no tools: the reply is the final answer.
           const result = await this.generate(
             agent,
@@ -645,11 +968,14 @@ export class AgentRuntimeService {
               : plan
                 ? `${objective}\n\n${approvedPlanSection(plan)}`
                 : objective,
+            bounds,
           );
+          if (result.truncated) bounds.truncated = true;
           return {
             kind: 'final',
             answer: result.text,
             ...(result.cache ? { cache: result.cache } : {}),
+            ...(result.truncated ? { truncated: true } : {}),
           };
         }
         const perception = buildPerception(
@@ -660,22 +986,44 @@ export class AgentRuntimeService {
           await this.loadMemory(agent, runMemory.notes()),
           plan,
         );
-        const result = await this.generate(agent, model, 'loop', perception);
+        const result = await this.generate(
+          agent,
+          model,
+          'loop',
+          perception,
+          bounds,
+        );
+        if (result.truncated) {
+          // A cut-off reply is not a decision: flag it and let the loop retry
+          // within the token budget (spec 017, CA2).
+          bounds.truncated = true;
+          return {
+            kind: 'invalid',
+            reason: 'the reply was cut off by the output token limit',
+            truncated: true,
+          };
+        }
         const decision = parseDecision(result.text, activeTools);
         return result.cache ? { ...decision, cache: result.cache } : decision;
       },
+      sideEffectTools: ['github.create_issue'],
       act: (tool, args) =>
         executeTool(activeTools, tool, args, {
           agentId: agent.id,
+          agentName: agent.name,
+          issueQuota,
           memory: runMemory,
           ...(rag ? { rag } : {}),
+          tokens: meter,
+          signal: deadline.signal,
+          maxOutputTokens: limits.maxOutputTokens,
         }),
       takeActCache: () => {
         const cache = actCache;
         actCache = undefined;
         return cache;
       },
-      onChange: (snapshot) => this.recordProgress(runId, agent, snapshot),
+      onChange: (snapshot) => this.recordProgress(runId, agent, snapshot, tel),
       ...(resume
         ? {
             startFrom: {
@@ -687,7 +1035,17 @@ export class AgentRuntimeService {
         : {}),
     });
 
-    await this.recordFinish(runId, agent, outcome, Date.now() - startedAt);
+    await this.recordFinish(
+      runId,
+      agent,
+      outcome,
+      Date.now() - startedAt,
+      usageOf(meter, bounds.truncated, resume?.usage),
+      tel,
+    );
+    if (outcome.state === 'blocked' && runId) {
+      this.reportBlocked(agent, runId, outcome.stage, outcome.category);
+    }
     const output = this.settle(agent, source, outcome);
     // Chained after a successful run; never delays or affects this run (spec 005).
     if (agent.trigger?.agent?.enabled) {
@@ -733,26 +1091,92 @@ export class AgentRuntimeService {
     const targetId = agent.trigger?.agent?.agentId;
     if (!targetId) return;
     const label = `Agent trigger ${agent.id} -> ${targetId}`;
-    if (depth + 1 > this.chainMaxDepth) {
+    const chainDepth = depth + 1;
+    const announce = (
+      outcome: 'accepted' | 'refused',
+      reason: ChainRefusalReason | null,
+    ) => this.announceChain(agent, targetId, outcome, reason, chainDepth);
+    if (chainDepth > this.chainMaxDepth) {
       this.logger.warn(
         `${label} skipped: chain depth limit (${this.chainMaxDepth}) reached`,
       );
+      announce('refused', 'depth_limit');
       return;
     }
     try {
       const target = await this.agentsRepository.findById(targetId);
+      // A chain never crosses accounts, even if the data was edited by hand (spec 016, CA8).
       if (!target || target.status !== 'active') {
         this.logger.warn(`${label} skipped: target missing or not active`);
+        announce('refused', 'target_inactive');
         return;
       }
-      await this.execute(target, 'agent', output, {
-        agentId: agent.id,
-        depth: depth + 1,
-      });
+      if (target.ownerId !== agent.ownerId) {
+        this.logger.warn(`${label} skipped: target belongs to another account`);
+        announce('refused', 'target_inactive');
+        return;
+      }
+      if (output.length > this.limits.maxInputChars) {
+        // The next agent's input obeys the same size limit as any other run (spec 017, CA1).
+        this.securityLog?.event('run_limit_exceeded', {
+          ...(agent.ownerId ? { accountId: agent.ownerId } : {}),
+          reason: 'input_too_large:agent',
+        });
+        this.logger.warn(`${label} skipped: the output is too large to chain`);
+        announce('refused', 'input_too_large');
+        return;
+      }
+      const lease = this.admitOrDrop(target, 'agent');
+      if (!lease) {
+        announce('refused', 'capacity');
+        return;
+      }
+      try {
+        // The input guardrail is applied again by `execute`, which also records
+        // the blocked run (spec 018); this only tells the live view it was refused.
+        const blocked =
+          checkRunInput(output, []) ??
+          (checkAgentInstructions(target.instructions) ? 'blocked' : null);
+        announce(
+          blocked ? 'refused' : 'accepted',
+          blocked ? 'guardrail' : null,
+        );
+        await this.execute(target, 'agent', output, {
+          agentId: agent.id,
+          depth: chainDepth,
+        });
+      } finally {
+        lease.release();
+      }
     } catch (error) {
       // The failed run is already in the target's history.
+      if (error instanceof RunBlockedError) {
+        this.logger.warn(`${label} blocked by a ${error.stage} guardrail`);
+        return;
+      }
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`${label} failed: ${message}`);
+    }
+  }
+
+  /** Live telemetry of a chained trigger (spec 029): ids and outcome, never content. */
+  private announceChain(
+    agent: AgentRecord,
+    targetAgentId: string,
+    outcome: 'accepted' | 'refused',
+    reason: ChainRefusalReason | null,
+    depth: number,
+  ): void {
+    try {
+      this.telemetry?.publishAgent(agent.ownerId, agent.id, {
+        type: 'chain.triggered',
+        targetAgentId,
+        outcome,
+        reason,
+        depth,
+      });
+    } catch {
+      // Telemetry never affects a run (spec 026, CA16).
     }
   }
 
@@ -767,6 +1191,12 @@ export class AgentRuntimeService {
         `${label} achieved the objective in ${outcome.snapshot.iterations} iteration(s)`,
       );
       return outcome.output;
+    }
+    if (outcome.state === 'blocked') {
+      this.logger.warn(
+        `${label} blocked by an output guardrail (${outcome.category})`,
+      );
+      throw new RunBlockedError(outcome.stage, outcome.category);
     }
     if (outcome.state === 'exhausted') {
       this.logger.error(`${label} stopped: ${outcome.reason}`);
@@ -812,6 +1242,7 @@ export class AgentRuntimeService {
     runId: string | null,
     agent: AgentRecord,
     snapshot: LoopSnapshot,
+    tel?: RunTelemetry,
   ): Promise<void> {
     if (!runId) return;
     try {
@@ -820,6 +1251,8 @@ export class AgentRuntimeService {
       // History is best-effort: never let it break the run itself.
       this.warnRecord(agent, error);
     }
+    const latest = snapshot.transitions[snapshot.transitions.length - 1];
+    if (latest) tel?.transition(latest);
   }
 
   private async recordFinish(
@@ -827,15 +1260,24 @@ export class AgentRuntimeService {
     agent: AgentRecord,
     outcome: LoopOutcome,
     durationMs: number,
+    usage: RunUsage,
+    tel?: RunTelemetry,
   ): Promise<void> {
     if (!runId) return;
-    const base = { ...outcome.snapshot, durationMs };
+    const base = { ...outcome.snapshot, durationMs, usage };
     try {
       if (outcome.state === 'achieved') {
         await this.runsRepository.finish(runId, {
           ...base,
           status: 'succeeded',
           output: outcome.output,
+        });
+      } else if (outcome.state === 'blocked') {
+        // The blocked answer is never stored (spec 018, CA7).
+        await this.runsRepository.finish(runId, {
+          ...base,
+          status: 'blocked',
+          block: { stage: outcome.stage, category: outcome.category },
         });
       } else {
         await this.runsRepository.finish(runId, {
@@ -850,6 +1292,162 @@ export class AgentRuntimeService {
     } catch (error) {
       this.warnRecord(agent, error);
     }
+    tel?.finish({
+      state: outcome.state,
+      transitions: outcome.snapshot.transitions,
+      durationMs,
+      iterations: outcome.snapshot.iterations,
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      ...(outcome.state === 'blocked'
+        ? { block: { stage: outcome.stage, category: outcome.category } }
+        : {}),
+    });
+  }
+
+  /**
+   * Output guardrails (spec 018, CA7-CA10): a credential, a substantial excerpt
+   * of the instructions, or (by one short model call) a rule the instructions
+   * declare. Returns the category when the text must not be delivered, or null.
+   * When the check cannot be completed (provider, token budget, time limit) it
+   * throws `OutputVerificationError`, so the run fails and nothing is delivered.
+   */
+  private async reviewOutput(
+    agent: AgentRecord,
+    text: string,
+    bounds: RunBounds,
+  ): Promise<{ category: GuardrailCategory } | null> {
+    try {
+      const found = checkOutput(text, agent.instructions);
+      if (found) return { category: found };
+      const violates = await this.ruleVerifier.violatesRules(
+        agent,
+        text,
+        bounds,
+      );
+      return violates ? { category: 'agent_rule' } : null;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `Agent ${agent.id} output could not be verified: ${sanitizeRunError(message)}`,
+      );
+      throw new OutputVerificationError(error);
+    }
+  }
+
+  /** Security event of a block: who, which run, where and why; never the content. */
+  private reportBlocked(
+    agent: AgentRecord,
+    runId: string | null,
+    stage: GuardrailStage,
+    category: GuardrailCategory,
+  ): void {
+    this.securityLog?.event('guardrail_blocked', {
+      ...(agent.ownerId ? { accountId: agent.ownerId } : {}),
+      agentId: agent.id,
+      ...(runId ? { runId } : {}),
+      stage,
+      category,
+    });
+  }
+
+  /**
+   * A run refused at the input stage (spec 018, CA1): recorded as `blocked`
+   * without the offending content, and never started.
+   */
+  private async blockInput(
+    agent: AgentRecord,
+    source: AgentRunSource,
+    category: GuardrailCategory,
+    origin?: RunOrigin,
+    conversationId?: string,
+  ): Promise<RunBlockedError> {
+    const runId = await this.startRecord(
+      agent,
+      source,
+      WITHHELD_INPUT,
+      origin,
+      conversationId,
+    );
+    if (runId) {
+      const transitions: RunTransition[] = [
+        {
+          from: null,
+          to: 'blocked',
+          reason: `input blocked by a guardrail (${category})`,
+          at: new Date().toISOString(),
+          iteration: null,
+        },
+      ];
+      const tel = this.telemetryFor(agent, runId, source, origin);
+      tel?.started();
+      await this.runsRepository
+        .finish(runId, {
+          state: 'blocked',
+          iterations: 0,
+          transitions,
+          status: 'blocked',
+          durationMs: 0,
+          block: { stage: 'input', category },
+        })
+        .catch((error: unknown) => this.warnRecord(agent, error));
+      tel?.finish({
+        state: 'blocked',
+        transitions,
+        durationMs: 0,
+        iterations: 0,
+        block: { stage: 'input', category },
+      });
+    }
+    this.reportBlocked(agent, runId, 'input', category);
+    this.logger.warn(
+      `Agent ${agent.id} via ${source} blocked by an input guardrail (${category})`,
+    );
+    return new RunBlockedError('input', category);
+  }
+
+  /** A run waiting for approval whose agent no longer passes the input guardrails. */
+  private async blockPending(
+    agent: AgentRecord,
+    pending: PendingRun,
+    category: GuardrailCategory,
+  ): Promise<RunBlockedError> {
+    const transitions: RunTransition[] = [
+      ...pending.transitions,
+      {
+        from: 'awaiting_approval',
+        to: 'blocked',
+        reason: `input blocked by a guardrail (${category})`,
+        at: new Date().toISOString(),
+        iteration: null,
+      },
+    ];
+    await this.runsRepository
+      .finish(pending.id, {
+        state: 'blocked',
+        iterations: 0,
+        transitions,
+        status: 'blocked',
+        durationMs: 0,
+        ...(pending.usage ? { usage: pending.usage } : {}),
+        block: { stage: 'input', category },
+      })
+      .catch((error: unknown) => this.warnRecord(agent, error));
+    this.telemetryFor(
+      agent,
+      pending.id,
+      pending.source,
+      pending.originAgentId ? { agentId: pending.originAgentId } : null,
+      pending.transitions[0]?.at,
+    )?.finish({
+      state: 'blocked',
+      transitions,
+      durationMs: 0,
+      iterations: 0,
+      block: { stage: 'input', category },
+    });
+    this.reportBlocked(agent, pending.id, 'input', category);
+    return new RunBlockedError('input', category);
   }
 
   private warnRecord(agent: AgentRecord, error: unknown): void {
@@ -857,7 +1455,34 @@ export class AgentRuntimeService {
     this.logger.warn(`Could not record run for agent ${agent.id}: ${message}`);
   }
 
-  async invoke(agent: AgentRecord, input: AgentInvocationInput): Promise<void> {
+  /**
+   * Runs a webhook or cron invocation. The webhook controller reserves the run
+   * slot itself (it must answer 429 before accepting), hands the lease here and
+   * releases it; a cron firing reserves its own and is dropped when over a
+   * limit (spec 017, CA5).
+   */
+  async invoke(
+    agent: AgentRecord,
+    input: AgentInvocationInput,
+    lease?: RunLease,
+  ): Promise<void> {
+    if (lease) return this.invokeAdmitted(agent, input);
+    const held =
+      input.source === 'cron'
+        ? this.admitOrDrop(agent, 'cron')
+        : this.runAdmission.acquire(accountKeyOf(agent));
+    if (!held) return;
+    try {
+      await this.invokeAdmitted(agent, input);
+    } finally {
+      held.release();
+    }
+  }
+
+  private async invokeAdmitted(
+    agent: AgentRecord,
+    input: AgentInvocationInput,
+  ): Promise<void> {
     const prompt =
       input.source === 'webhook'
         ? `Webhook trigger payload:\n${JSON.stringify(input.payload ?? null)}`
@@ -873,10 +1498,11 @@ export class AgentRuntimeService {
     prompt: string,
     conversation: ConversationTurn[] = [],
     conversationId?: string,
+    source: 'manual' | 'chat' = 'manual',
   ): Promise<string | PendingApproval> {
     return this.execute(
       agent,
-      'manual',
+      source,
       prompt,
       undefined,
       conversation,

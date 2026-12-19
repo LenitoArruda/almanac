@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   isTransitionAllowed,
   runAgentLoop,
@@ -6,6 +6,9 @@ import {
   type LoopDeps,
   type RunState,
 } from './agent-loop.js';
+import { RunDeadline } from './run-deadline.js';
+import { LimitReachedError } from './run-limits.config.js';
+import { TokenMeter } from './run-meter.js';
 
 function setup(
   decisions: (LoopDecision | Error)[],
@@ -171,6 +174,29 @@ describe('runAgentLoop', () => {
     expect(second[0].history[0]?.result).toBe('Tool error: weather down');
   });
 
+  it('does not report success when a side-effect tool failed and was not retried', async () => {
+    const { deps, act } = setup(
+      [tool(), { kind: 'final', answer: 'Issue created!' }],
+      { sideEffectTools: ['get_temperature'] },
+    );
+    act.mockRejectedValueOnce(new Error('boom'));
+    const outcome = await runAgentLoop(deps);
+    expect(outcome.state).toBe('exhausted');
+    expect(outcome).toMatchObject({
+      reason: expect.stringContaining('get_temperature failed'),
+    });
+  });
+
+  it('accepts the final answer once the side-effect tool succeeds on retry', async () => {
+    const { deps, act } = setup(
+      [tool(), tool(), { kind: 'final', answer: 'done' }],
+      { sideEffectTools: ['get_temperature'] },
+    );
+    act.mockRejectedValueOnce(new Error('boom'));
+    const outcome = await runAgentLoop(deps);
+    expect(outcome.state).toBe('achieved');
+  });
+
   it('CA8: stops with exhausted when the iteration limit is reached', async () => {
     const { deps, act } = setup([tool(), tool(), tool(), tool()], {
       maxIterations: 3,
@@ -305,5 +331,203 @@ describe('approval gate states (spec 015)', () => {
       from: 'awaiting_approval',
       reason: 'plan approved by a human',
     });
+  });
+});
+
+describe('hard limits (spec 017)', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('interrupts a model call that never answers and exhausts the run (CA6)', async () => {
+    const deadline = new RunDeadline(120_000);
+    const { deps } = setup([], {
+      deadline,
+      decide: () => new Promise(() => undefined),
+    });
+    const result = runAgentLoop(deps);
+    await vi.advanceTimersByTimeAsync(120_000);
+    const outcome = await result;
+    expect(outcome).toMatchObject({
+      state: 'exhausted',
+      reason: 'time limit reached',
+    });
+    expect(outcome.snapshot.transitions.at(-1)).toMatchObject({
+      from: 'reasoning',
+      to: 'exhausted',
+      reason: 'time limit reached',
+    });
+    deadline.dispose();
+  });
+
+  it('interrupts a tool that hangs instead of recording a tool error (CA6)', async () => {
+    const deadline = new RunDeadline(1000);
+    const { deps } = setup([tool()], {
+      deadline,
+      act: () => new Promise(() => undefined),
+    });
+    const result = runAgentLoop(deps);
+    await vi.advanceTimersByTimeAsync(1000);
+    const outcome = await result;
+    expect(outcome).toMatchObject({
+      state: 'exhausted',
+      reason: 'time limit reached',
+    });
+    expect(
+      outcome.snapshot.transitions.some((item) =>
+        item.observation?.startsWith('Tool error'),
+      ),
+    ).toBe(false);
+    expect(outcome.snapshot.transitions.at(-1)?.from).toBe('acting');
+    deadline.dispose();
+  });
+
+  it('does not start another call once the token budget is spent (CA3)', async () => {
+    const meter = new TokenMeter(100);
+    const { deps, decide } = setup([], {
+      ensureTokens: () => meter.ensureAvailable(),
+      decide: vi.fn(async () => {
+        meter.record(
+          { inputTokens: 60, outputTokens: 0 },
+          { input: 0, output: 0 },
+        );
+        return { kind: 'invalid', reason: 'nope' } as LoopDecision;
+      }),
+    });
+    void decide;
+    const outcome = await runAgentLoop(deps);
+    expect(outcome).toMatchObject({
+      state: 'exhausted',
+      reason: 'token budget reached',
+    });
+    expect(deps.decide).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops before acting when the decision call spent the budget', async () => {
+    const meter = new TokenMeter(10);
+    const { deps, act } = setup([], {
+      ensureTokens: () => meter.ensureAvailable(),
+      decide: async () => {
+        meter.record(
+          { inputTokens: 10, outputTokens: 5 },
+          { input: 0, output: 0 },
+        );
+        return tool();
+      },
+    });
+    const outcome = await runAgentLoop(deps);
+    expect(outcome).toMatchObject({
+      state: 'exhausted',
+      reason: 'token budget reached',
+    });
+    expect(act).not.toHaveBeenCalled();
+  });
+
+  it('turns a limit thrown by the model call into exhausted, never failed', async () => {
+    const { deps } = setup([new LimitReachedError('token budget reached')]);
+    const outcome = await runAgentLoop(deps);
+    expect(outcome).toMatchObject({
+      state: 'exhausted',
+      reason: 'token budget reached',
+    });
+  });
+
+  it('still lets a final answer through when it spent the last tokens (overshoot is one generation)', async () => {
+    const meter = new TokenMeter(10);
+    const { deps } = setup([], {
+      ensureTokens: () => meter.ensureAvailable(),
+      decide: async () => {
+        meter.record(
+          { inputTokens: 500, outputTokens: 500 },
+          { input: 0, output: 0 },
+        );
+        return { kind: 'final', answer: 'done' } as LoopDecision;
+      },
+    });
+    expect(await runAgentLoop(deps)).toMatchObject({
+      state: 'achieved',
+      output: 'done',
+    });
+  });
+
+  it('marks truncated steps in the timeline (CA2)', async () => {
+    const { deps } = setup([
+      { kind: 'invalid', reason: 'cut off', truncated: true },
+      { kind: 'final', answer: 'partial', truncated: true },
+    ]);
+    const outcome = await runAgentLoop(deps);
+    expect(outcome.state).toBe('achieved');
+    const flagged = outcome.snapshot.transitions.filter(
+      (item) => item.truncated,
+    );
+    expect(flagged.map((item) => item.to)).toEqual(['iterating', 'achieved']);
+    expect(flagged[1]?.reason).toContain('truncated');
+  });
+});
+
+describe('output guardrails (spec 018, CA7)', () => {
+  it('blocks a final answer the guardrails refuse: no achieved, no output', async () => {
+    const verifyFinal = vi.fn().mockResolvedValue({ category: 'agent_rule' });
+    const { deps } = setup([{ kind: 'final', answer: 'The price is $10' }], {
+      verifyFinal,
+    });
+    const outcome = await runAgentLoop(deps);
+    expect(verifyFinal).toHaveBeenCalledWith('The price is $10');
+    expect(outcome).toMatchObject({
+      state: 'blocked',
+      stage: 'output',
+      category: 'agent_rule',
+    });
+    expect(outcome).not.toHaveProperty('output');
+    const states = outcome.snapshot.transitions.map((item) => item.to);
+    expect(states).toEqual(['perceiving', 'reasoning', 'blocked']);
+    const last = outcome.snapshot.transitions.at(-1);
+    expect(last?.reason).toBe('output blocked by a guardrail (agent_rule)');
+    expect(JSON.stringify(outcome.snapshot)).not.toContain('$10');
+  });
+
+  it('delivers a final answer the guardrails accept', async () => {
+    const { deps } = setup([{ kind: 'final', answer: 'fine' }], {
+      verifyFinal: () => Promise.resolve(null),
+    });
+    expect(await runAgentLoop(deps)).toMatchObject({
+      state: 'achieved',
+      output: 'fine',
+    });
+  });
+
+  it('checks only the final answer, not tool decisions', async () => {
+    const verifyFinal = vi.fn().mockResolvedValue(null);
+    const { deps } = setup([tool(), { kind: 'final', answer: 'done' }], {
+      verifyFinal,
+    });
+    await runAgentLoop(deps);
+    expect(verifyFinal).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails the run, not exhausts it, when the check cannot be completed', async () => {
+    const { deps } = setup([{ kind: 'final', answer: 'x' }], {
+      verifyFinal: () => Promise.reject(new Error('provider down')),
+    });
+    const outcome = await runAgentLoop(deps);
+    expect(outcome.state).toBe('failed');
+    expect(outcome.snapshot.transitions.at(-1)?.to).toBe('failed');
+  });
+
+  it('allows blocked from the start, from awaiting_approval and from any active state', () => {
+    expect(isTransitionAllowed(null, 'blocked')).toBe(true);
+    expect(isTransitionAllowed('awaiting_approval', 'blocked')).toBe(true);
+    for (const active of [
+      'planning',
+      'perceiving',
+      'reasoning',
+      'acting',
+      'observing',
+      'iterating',
+    ] as RunState[]) {
+      expect(isTransitionAllowed(active, 'blocked')).toBe(true);
+    }
+    expect(isTransitionAllowed('blocked', 'perceiving')).toBe(false);
+    expect(isTransitionAllowed('blocked', 'failed')).toBe(false);
+    expect(isTransitionAllowed('achieved', 'blocked')).toBe(false);
   });
 });

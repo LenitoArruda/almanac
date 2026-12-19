@@ -58,10 +58,11 @@ export class RedisCacheLayer implements CacheLayer {
     });
   }
 
-  async clear(scope?: CacheScope): Promise<number> {
+  async clear(account: string, scope?: CacheScope): Promise<number> {
     let removed = 0;
     for await (const keys of this.client.scanIterator({
-      MATCH: `${PREFIX}:${scope ?? '*'}:*`,
+      // Keys are `<prefix>:<scope>:<account>:<hash>`; accounts are validated (no glob characters).
+      MATCH: `${PREFIX}:${scope ?? '*'}:${account}:*`,
       COUNT: 200,
     })) {
       if (keys.length > 0) removed += await this.client.del(keys);
@@ -69,7 +70,7 @@ export class RedisCacheLayer implements CacheLayer {
     return removed;
   }
 
-  size(): Promise<number | null> {
+  size(_account: string): Promise<number | null> {
     return Promise.resolve(null);
   }
 }

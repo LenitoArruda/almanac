@@ -8,6 +8,7 @@ import { AgentMemoryService } from './agent-memory.service.js';
 import { AgentsService } from './agents.service.js';
 
 const ID = '11111111-1111-4111-8111-111111111111';
+const ACCOUNT = { id: 'acc-1', email: 'a@b.co', ragNamespace: '' };
 
 describe('GET /agents/:id/memory (spec 012, CA20)', () => {
   let app: INestApplication<App>;
@@ -25,6 +26,13 @@ describe('GET /agents/:id/memory (spec 012, CA20)', () => {
       ],
     }).compile();
     app = moduleRef.createNestApplication();
+    // The global guard is not part of this module: it sets the account for the controller.
+    app.use(
+      (req: { account?: typeof ACCOUNT }, _res: unknown, next: () => void) => {
+        req.account = ACCOUNT;
+        next();
+      },
+    );
     await app.init();
   });
 
@@ -43,6 +51,8 @@ describe('GET /agents/:id/memory (spec 012, CA20)', () => {
       .expect(200);
     expect(response.body).toEqual(facts);
     expect(memory.list).toHaveBeenCalledWith(ID);
+    // Ownership is checked for the signed-in account before memory is read (spec 016).
+    expect(agents.findOne).toHaveBeenCalledWith(ACCOUNT.id, ID);
   });
 
   it('returns an empty list when the agent remembers nothing', async () => {

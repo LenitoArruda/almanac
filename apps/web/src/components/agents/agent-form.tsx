@@ -256,9 +256,7 @@ export function AgentForm({ agent }: Props) {
               className="block min-h-9 w-full rounded-md border border-line bg-surface px-3 text-sm"
               {...register("executionMode")}
             >
-              <option value="single_shot" disabled={tools.length > 0}>
-                Single shot
-              </option>
+              <option value="single_shot">Single shot</option>
               <option value="loop">
                 Loop (perceive → reason → act → observe)
               </option>
@@ -266,13 +264,10 @@ export function AgentForm({ agent }: Props) {
             <Hint>
               {mode === "loop"
                 ? "Loop mode iterates until the objective is met or max iterations is reached."
-                : "Single shot makes one model call and returns its answer. Tools are only used in Loop mode."}
-              {tools.length > 0
-                ? " Single shot is unavailable while tools are enabled."
-                : ""}
+                : "Single shot makes one model call and returns its answer. With tools enabled it can call them, up to max iterations."}
             </Hint>
           </div>
-          {mode === "loop" ? (
+          {mode === "loop" || tools.length > 0 ? (
             <div className="space-y-1.5">
               <Label htmlFor="maxIterations">Max iterations</Label>
               <Input
@@ -302,7 +297,6 @@ export function AgentForm({ agent }: Props) {
 
         <ToolsField
           value={tools}
-          requiresLoop={mode !== "loop"}
           error={errors.tools?.message}
           onChange={(next) => setValue("tools", next, { shouldDirty: true })}
         />

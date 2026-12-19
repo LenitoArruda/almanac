@@ -2,6 +2,10 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { runCommand, runCommandInputSchema } from './command.tool.js';
 import {
+  githubCreateIssue,
+  githubCreateIssueInputSchema,
+} from './github-issue.tool.js';
+import {
   memoryForget,
   memoryKeyInputSchema,
   memoryRecall,
@@ -11,6 +15,7 @@ import {
   memorySoftSaveInputSchema,
 } from './memory.tool.js';
 import { openaiInputSchema, runOpenai } from './openai.tool.js';
+import { osShell, osShellInputSchema } from './os-shell.tool.js';
 import {
   ragListSources,
   ragListSourcesInputSchema,
@@ -53,7 +58,13 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
     description:
       'Runs an allowlisted program on the API server (no shell) and returns its exit code, stdout and stderr. Use only for programs the operator allowed; anything else is refused. Risky: it executes on the host.',
     inputSchema: runCommandInputSchema,
-    execute: ((input: never) => runCommand(input)) as ToolDefinition['execute'],
+    execute: ((input: never, context?: ToolContext) =>
+      runCommand(
+        input,
+        undefined,
+        undefined,
+        context?.signal,
+      )) as ToolDefinition['execute'],
   },
   {
     id: 'web_search',
@@ -69,7 +80,26 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
     description:
       'Delegates a question or task to an OpenAI model (single call, no file or shell access) and returns its answer. Slower and costlier than answering directly.',
     inputSchema: openaiInputSchema,
-    execute: ((input: never) => runOpenai(input)) as ToolDefinition['execute'],
+    execute: ((input: never, context?: ToolContext) =>
+      runOpenai(input, undefined, undefined, undefined, {
+        tokens: context?.tokens,
+        signal: context?.signal,
+        maxOutputTokens: context?.maxOutputTokens,
+      })) as ToolDefinition['execute'],
+  },
+  {
+    id: 'os.shell',
+    name: 'os.shell',
+    description:
+      'Execute a shell command on the API host and return stdout, stderr, and exit code. Use it for local verification: ls, git status, tests, scripts. Prefer non-interactive commands.',
+    inputSchema: osShellInputSchema,
+    execute: ((input: never, context?: ToolContext) =>
+      osShell(
+        input,
+        undefined,
+        undefined,
+        context?.signal,
+      )) as ToolDefinition['execute'],
   },
   {
     id: 'memory.save',
@@ -118,6 +148,14 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
       'List RAG sources ingested (metadata only: id, title, kind, chunkCount).',
     inputSchema: ragListSourcesInputSchema,
     execute: ragListSources as ToolDefinition['execute'],
+  },
+  {
+    id: 'github.create_issue',
+    name: 'github.create_issue',
+    description:
+      'Creates an issue in the one GitHub repository the operator configured (you cannot choose another) and returns its number, URL and title. It publishes content in a shared place and every new issue may trigger other agents, so use it sparingly: the operator caps the issues per run, and a title that matches an open issue returns that issue (created: false) instead of a new one. Labels that do not exist in the repository are ignored (listed in ignoredLabels in the result), so omit labels when unsure. Never put secrets in the text.',
+    inputSchema: githubCreateIssueInputSchema,
+    execute: githubCreateIssue as ToolDefinition['execute'],
   },
 ];
 

@@ -64,4 +64,6 @@ export const sendWebhookTest = (token: string, payload: unknown) =>
     "POST",
     `/webhooks/agents/${encodeURIComponent(token)}`,
     payload,
+    // Public endpoint authenticated by its token, not by the session.
+    { expireSessionOn401: false },
   );

@@ -12,6 +12,11 @@
     "COMMAND_TIMEOUT_MS",
     "COMMAND_MAX_OUTPUT_BYTES",
     "COMMAND_CWD",
+    "GITHUB_ISSUES_ENABLED",
+    "GITHUB_ISSUES_REPO",
+    "GITHUB_ISSUES_MAX_PER_RUN",
+    "GITHUB_ISSUES_TIMEOUT_MS",
+    "GITHUB_ISSUES_ORIGIN_LABEL",
     "WEB_SEARCH_TIMEOUT_MS",
     "OPENAI_TOOL_TIMEOUT_MS",
     "OPENAI_TOOL_MAX_TOKENS",
@@ -21,7 +26,17 @@
     "OBSERVE_APP_KEY",
     "OBSERVE_APP_SECRET",
     "WEB_ORIGIN",
-    "VITE_API_URL"
+    "AUTH_SESSION_TTL_HOURS",
+    "AUTH_LOGIN_MAX_FAILURES",
+    "AUTH_LOGIN_WINDOW_MINUTES",
+    "AUTH_LOGIN_LOCK_MINUTES",
+    "AUTH_SIGNUP_MAX_PER_HOUR",
+    "COOKIE_SAMESITE",
+    "VITE_API_URL",
+    "EVALS_LIVE",
+    "EVALS_LIVE_TOKEN_CEILING",
+    "EVALS_LIVE_MODEL",
+    "TYPESAFE_API_KEY"
   ],
   "tasks": {
     "build": {
@@ -44,6 +59,12 @@
       "persistent": true
     },
     "test:e2e": {
+      "cache": false
+    },
+    "evals": {
+      "cache": false
+    },
+    "evals:live": {
       "cache": false
     },
     "dev": {

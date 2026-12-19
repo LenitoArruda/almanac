@@ -397,3 +397,184 @@ describe("run history", () => {
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 });
+
+describe("run history limits (spec 017)", () => {
+  it("shows the tokens of a run and flags an estimate", async () => {
+    const agent = serve([
+      makeRun({
+        id: "1",
+        inputTokens: 1200,
+        outputTokens: 34,
+        tokensEstimated: false,
+      }),
+      makeRun({
+        id: "2",
+        inputTokens: 90,
+        outputTokens: 10,
+        tokensEstimated: true,
+        createdAt: "2026-12-09T09:00:00.000Z",
+      }),
+    ]);
+    renderApp(`/agents/${agent.id}`);
+    const exact = await screen.findByText(
+      "1,234 tokens",
+      {},
+      { timeout: 5000 },
+    );
+    expect(exact).toHaveAttribute("title", "Input 1,200 · Output 34");
+    const estimate = screen.getByText("100 tokens (est.)");
+    expect(estimate.getAttribute("title")).toContain("Estimated");
+  });
+
+  it("lists runs from before the limits with no token fields at all", async () => {
+    const agent = serve([
+      makeRun({ id: "old" }),
+      makeRun({
+        id: "older",
+        input: "older run",
+        inputTokens: null,
+        outputTokens: null,
+        tokensEstimated: null,
+        outputTruncated: null,
+        createdAt: "2026-12-08T10:00:00.000Z",
+      }),
+    ]);
+    renderApp(`/agents/${agent.id}`);
+    expect(
+      await screen.findByText("list users", {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("older run")).toBeInTheDocument();
+    expect(screen.queryByText(/tokens/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Output truncated")).not.toBeInTheDocument();
+  });
+
+  it("explains a run that stopped by token budget or time limit", async () => {
+    const agent = serve([
+      makeRun({
+        id: "1",
+        status: "failed",
+        state: "exhausted",
+        output: null,
+        error: "token budget reached",
+      }),
+      makeRun({
+        id: "2",
+        status: "failed",
+        state: "exhausted",
+        output: null,
+        error: "time limit reached",
+        createdAt: "2026-12-09T09:00:00.000Z",
+      }),
+    ]);
+    renderApp(`/agents/${agent.id}`);
+    expect(
+      await screen.findByText(
+        /reached its token budget/,
+        {},
+        { timeout: 5000 },
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/reached its maximum execution time/),
+    ).toBeInTheDocument();
+  });
+
+  it("flags a run whose output was cut by the token limit", async () => {
+    const agent = serve([makeRun({ id: "1", outputTruncated: true })]);
+    renderApp(`/agents/${agent.id}`);
+    expect(
+      await screen.findByText("Output truncated", {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+  });
+
+  it("marks a run blocked at the input with the Blocked tag, stage and category, and no content", async () => {
+    const agent = serve([
+      makeRun({
+        id: "1",
+        status: "blocked",
+        state: "blocked",
+        input: "[withheld by the guardrails]",
+        output: null,
+        blockedStage: "input",
+        blockedCategory: "prompt_injection",
+      }),
+    ]);
+    renderApp(`/agents/${agent.id}`);
+    const entry = await screen.findByText("Blocked", {}, { timeout: 5000 });
+    expect(entry).toBeInTheDocument();
+    expect(
+      screen.getByText(/Input guardrail · Prompt injection/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Nothing was sent to the model/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/\[withheld by the guardrails\]/)).toBeNull();
+    expect(
+      screen.getByText(/Withheld: the content was blocked/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Succeeded")).toBeNull();
+    expect(screen.queryByText("(empty response)")).toBeNull();
+  });
+
+  it("shows an output block with the original input and a response that was not delivered", async () => {
+    const agent = serve([
+      makeRun({
+        id: "1",
+        status: "blocked",
+        state: "blocked",
+        input: "how much does it cost?",
+        output: null,
+        blockedStage: "output",
+        blockedCategory: "agent_rule",
+      }),
+    ]);
+    renderApp(`/agents/${agent.id}`);
+    expect(
+      await screen.findByText(
+        /Output guardrail · Agent rule/,
+        {},
+        { timeout: 5000 },
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("how much does it cost?")).toBeInTheDocument();
+    expect(
+      screen.getByText(/The response was not delivered/),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a blocked message of a conversation as the Blocked state of the conversation", async () => {
+    const conversationId = "55555555-5555-4555-8555-555555555555";
+    const agent = serve([
+      makeRun({
+        id: "2",
+        conversationId,
+        status: "blocked",
+        state: "blocked",
+        input: "[withheld by the guardrails]",
+        output: null,
+        blockedStage: "input",
+        blockedCategory: "credentials",
+        createdAt: "2026-12-09T11:00:00.000Z",
+      }),
+      makeRun({
+        id: "1",
+        conversationId,
+        input: "hello",
+        output: "Hi!",
+        createdAt: "2026-12-09T10:00:00.000Z",
+      }),
+    ]);
+    renderApp(`/agents/${agent.id}`);
+    const conversation = await screen.findByRole(
+      "listitem",
+      { name: "Conversation" },
+      { timeout: 5000 },
+    );
+    expect(within(conversation).getAllByText("Blocked").length).toBeGreaterThan(
+      0,
+    );
+    expect(
+      within(conversation).getAllByText(/Input guardrail · Credentials/).length,
+    ).toBeGreaterThan(0);
+  });
+});

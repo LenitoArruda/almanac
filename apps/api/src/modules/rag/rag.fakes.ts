@@ -8,7 +8,8 @@ import type {
 } from './vector-store.js';
 
 export class FakeVectorStore implements VectorStore {
-  records = new Map<string, VectorRecord>();
+  /** Records by namespace, like the real database. */
+  namespaces = new Map<string, Map<string, VectorRecord>>();
   down = false;
   /** Fails the next N upserts after they start (simulates the database dropping mid-ingestion). */
   failUpsertAfter: number | null = null;
@@ -25,10 +26,24 @@ export class FakeVectorStore implements VectorStore {
     }
     return Promise.resolve();
   }
-  totalVectors(): Promise<number> {
-    return Promise.resolve(this.records.size);
+  /** The records of the default namespace (what the tests of one account look at). */
+  get records(): Map<string, VectorRecord> {
+    return this.in('');
   }
-  upsert(records: VectorRecord[]): Promise<void> {
+  in(namespace: string): Map<string, VectorRecord> {
+    let records = this.namespaces.get(namespace);
+    if (!records) {
+      records = new Map();
+      this.namespaces.set(namespace, records);
+    }
+    return records;
+  }
+  totalVectors(): Promise<number> {
+    let total = 0;
+    for (const records of this.namespaces.values()) total += records.size;
+    return Promise.resolve(total);
+  }
+  upsert(namespace: string, records: VectorRecord[]): Promise<void> {
     this.upserts += 1;
     if (this.failUpsertAfter !== null && this.upserts > this.failUpsertAfter) {
       return Promise.reject(
@@ -38,14 +53,20 @@ export class FakeVectorStore implements VectorStore {
         ),
       );
     }
-    for (const r of records) this.records.set(r.id, r);
+    const target = this.in(namespace);
+    for (const r of records) target.set(r.id, r);
     return Promise.resolve();
   }
-  deleteIds(ids: string[]): Promise<void> {
-    for (const id of ids) this.records.delete(id);
+  deleteIds(namespace: string, ids: string[]): Promise<void> {
+    const target = this.in(namespace);
+    for (const id of ids) target.delete(id);
     return Promise.resolve();
   }
-  searchChunks(vector: number[], topK: number): Promise<ChunkMatch[]> {
+  searchChunks(
+    namespace: string,
+    vector: number[],
+    topK: number,
+  ): Promise<ChunkMatch[]> {
     const cos = (a: number[], b: number[]) => {
       const dot = a.reduce((s, x, i) => s + x * (b[i] ?? 0), 0);
       const na = Math.hypot(...a);
@@ -53,7 +74,7 @@ export class FakeVectorStore implements VectorStore {
       return na && nb ? dot / (na * nb) : 0;
     };
     return Promise.resolve(
-      [...this.records.values()]
+      [...this.in(namespace).values()]
         .filter((r) => r.metadata.kind === 'chunk')
         .map((r) => ({
           score: cos(vector, r.values),
@@ -65,13 +86,13 @@ export class FakeVectorStore implements VectorStore {
         .slice(0, topK),
     );
   }
-  listIds(prefix: string): Promise<string[]> {
+  listIds(namespace: string, prefix: string): Promise<string[]> {
     return Promise.resolve(
-      [...this.records.keys()].filter((id) => id.startsWith(prefix)),
+      [...this.in(namespace).keys()].filter((id) => id.startsWith(prefix)),
     );
   }
-  listDocuments(): Promise<DocumentRecord[]> {
-    const docs = [...this.records.values()]
+  listDocuments(namespace: string): Promise<DocumentRecord[]> {
+    const docs = [...this.in(namespace).values()]
       .filter((r) => r.metadata.kind === 'document')
       .map((r) => ({
         id: r.id.slice('doc:'.length),
@@ -88,7 +109,7 @@ export class FakeVectorStore implements VectorStore {
   }
   /** Simulates a restarted in-memory database. */
   wipe() {
-    this.records.clear();
+    this.namespaces.clear();
   }
 }
 

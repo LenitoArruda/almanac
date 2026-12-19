@@ -47,6 +47,15 @@ describe('CORS (e2e)', () => {
       expect(response.headers['access-control-allow-origin']).toBe(allowed);
     });
 
+    it('allows credentials so the session cookie reaches the API (spec 016)', async () => {
+      const response = await request(app.getHttpServer())
+        .get('/ping')
+        .set('Origin', allowed)
+        .expect(200);
+
+      expect(response.headers['access-control-allow-credentials']).toBe('true');
+    });
+
     it('does not allow another origin', async () => {
       const response = await request(app.getHttpServer())
         .get('/ping')

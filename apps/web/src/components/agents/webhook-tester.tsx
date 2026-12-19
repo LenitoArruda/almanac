@@ -4,6 +4,7 @@ import { FieldError, Hint, Label, Textarea } from "@/components/ui/field";
 import { useWebhookTest } from "@/hooks/agents";
 import { ApiError } from "@/lib/api/client";
 import { parseJsonInput } from "@/lib/json";
+import { describeLimitError } from "@/lib/run-limits";
 
 const DEFAULT_PAYLOAD = '{\n  "event": "test"\n}';
 
@@ -48,7 +49,10 @@ export function WebhookTester({ token }: { token: string }) {
             setOutcome({
               tone: "error",
               message: `Test webhook failed: ${
-                error instanceof ApiError ? error.message : "Unexpected error."
+                describeLimitError(error) ??
+                (error instanceof ApiError
+                  ? error.message
+                  : "Unexpected error.")
               }`,
             });
           }

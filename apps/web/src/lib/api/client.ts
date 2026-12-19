@@ -32,6 +32,8 @@ const NETWORK_MESSAGE =
   "Could not reach the API. Check that it is running and try again.";
 
 function humanMessage(status: number): string {
+  if (status === 401) return "Your session expired. Sign in again.";
+  if (status === 429) return "Too many attempts. Try again later.";
   if (status === 404) return "Not found.";
   if (status === 409) return "This change conflicts with an existing record.";
   if (status === 400) return "Some fields are invalid.";
@@ -44,7 +46,7 @@ type ErrorBody = {
   errors?: unknown;
 };
 
-async function toApiError(response: Response): Promise<ApiError> {
+export async function toApiError(response: Response): Promise<ApiError> {
   const body: ErrorBody = await (response.json() as Promise<ErrorBody>).catch(
     () => ({}),
   );
@@ -80,10 +82,37 @@ async function toApiError(response: Response): Promise<ApiError> {
   });
 }
 
+type UnauthorizedHandler = () => void;
+
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+
+/**
+ * Registers the single listener told when a request answers 401 (session
+ * missing, expired or ended). Returns a function that unregisters it.
+ * Auth calls and calls made with `expireSessionOn401: false` never signal it.
+ */
+export function setUnauthorizedHandler(
+  handler: UnauthorizedHandler | null,
+): () => void {
+  unauthorizedHandler = handler;
+  return () => {
+    if (unauthorizedHandler === handler) unauthorizedHandler = null;
+  };
+}
+
+export type RequestOptions = {
+  /**
+   * Whether a 401 means "the session ended" (default). Turn off for calls where
+   * 401 has another meaning (wrong credentials, public endpoints).
+   */
+  expireSessionOn401?: boolean;
+};
+
 export async function apiRequest<T>(
   method: "GET" | "POST" | "PATCH" | "DELETE",
   path: string,
   body?: unknown,
+  options: RequestOptions = {},
 ): Promise<T> {
   // FormData sets its own multipart Content-Type (with the boundary).
   const isForm = body instanceof FormData;
@@ -91,6 +120,8 @@ export async function apiRequest<T>(
   try {
     response = await fetch(`${getApiUrl()}${path}`, {
       method,
+      // The session is an HttpOnly cookie set by the API: it is only sent when asked.
+      credentials: "include",
       headers:
         body === undefined || isForm
           ? undefined
@@ -107,10 +138,22 @@ export async function apiRequest<T>(
   }
 
   if (!response.ok) {
-    throw await toApiError(response);
+    const error = await toApiError(response);
+    if (response.status === 401 && options.expireSessionOn401 !== false) {
+      unauthorizedHandler?.();
+    }
+    throw error;
   }
   if (response.status === 204) {
     return undefined as T;
   }
   return (await response.json()) as T;
 }
+
+/** Tells the app that a request answered 401, for calls that do not go through `apiRequest` (streams). */
+export function signalUnauthorized(): void {
+  unauthorizedHandler?.();
+}
+
+export const NETWORK_ERROR = () =>
+  new ApiError({ status: 0, kind: "network", message: NETWORK_MESSAGE });

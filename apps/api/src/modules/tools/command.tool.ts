@@ -70,7 +70,7 @@ export function readCommandToolConfig(
   };
 }
 
-function safeEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+export function safeEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   const result: Record<string, string> = {};
   for (const key of SAFE_ENV_KEYS) {
     const value = env[key];
@@ -87,12 +87,18 @@ export async function runCommand(
   input: RunCommandInput,
   config: CommandToolConfig = readCommandToolConfig(),
   env: NodeJS.ProcessEnv = process.env,
+  signal?: AbortSignal,
 ): Promise<RunCommandResult> {
   const { command, args } = input;
   // Bare program names only: a path would bypass the allowlist.
   if (/[\\/]/.test(command) || !config.allowlist.includes(command)) {
     throw new Error(`Command not allowed: ${command}`);
   }
+
+  // The run's time limit (spec 017, CA6): never start a process after it, and
+  // end the running one when it hits.
+  if (signal?.aborted)
+    throw new Error('Command aborted: run time limit reached');
 
   const startedAt = Date.now();
   return new Promise<RunCommandResult>((resolve, reject) => {
@@ -121,6 +127,13 @@ export async function runCommand(
       return next;
     };
 
+    let aborted = false;
+    const onAbort = () => {
+      aborted = true;
+      child.kill('SIGKILL');
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill('SIGKILL');
@@ -134,10 +147,16 @@ export async function runCommand(
     });
     child.on('error', (error) => {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
       reject(new Error(`Could not run command: ${error.message}`));
     });
     child.on('close', (exitCode) => {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      if (aborted) {
+        reject(new Error('Command aborted: run time limit reached'));
+        return;
+      }
       if (timedOut) {
         reject(new Error(`Command timed out after ${config.timeoutMs} ms`));
         return;

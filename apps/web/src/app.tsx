@@ -4,7 +4,7 @@ import { createBrowserRouter, RouterProvider } from "react-router";
 import { Toaster } from "@/components/ui/sonner";
 import { createQueryClient } from "@/hooks/agents";
 import { ConfigError, getApiUrl } from "@/lib/env";
-import { routes } from "@/routes";
+import { createRoutes } from "@/routes";
 
 function ConfigErrorScreen({ message }: { message: string }) {
   return (
@@ -30,7 +30,7 @@ export function App() {
     }
   });
   const [queryClient] = useState(createQueryClient);
-  const [router] = useState(() => createBrowserRouter(routes));
+  const [router] = useState(() => createBrowserRouter(createRoutes()));
 
   if (config.error) return <ConfigErrorScreen message={config.error} />;
 

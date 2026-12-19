@@ -65,6 +65,34 @@ describe('runCommand', () => {
     ).rejects.toThrow('timed out');
   });
 
+  it('kills the child process when the run time limit aborts it (spec 017, CA6)', async () => {
+    const controller = new AbortController();
+    const started = Date.now();
+    const running = runCommand(
+      { command: node, args: ['-e', 'setTimeout(()=>{}, 30000)'] },
+      config({ timeoutMs: 20000 }),
+      process.env,
+      controller.signal,
+    );
+    setTimeout(() => controller.abort(), 100);
+    await expect(running).rejects.toThrow('run time limit reached');
+    // Ended by the abort, nowhere near the process or tool timeout.
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it('does not start a process after the run time limit', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      runCommand(
+        { command: node, args: ['-e', 'console.log(1)'] },
+        config(),
+        process.env,
+        controller.signal,
+      ),
+    ).rejects.toThrow('run time limit reached');
+  });
+
   it('truncates long output and flags it', async () => {
     const result = await runCommand(
       { command: node, args: ['-e', 'console.log("x".repeat(500))'] },

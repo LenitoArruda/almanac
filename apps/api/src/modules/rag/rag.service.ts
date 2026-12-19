@@ -20,6 +20,12 @@ import type { DocumentRecord, VectorStore } from './vector-store.js';
 export const RAG_STORE = Symbol('RAG_STORE');
 export const RAG_EMBEDDER = Symbol('RAG_EMBEDDER');
 
+/**
+ * Whose documents an operation touches (spec 016): the vector namespace of the
+ * account and the account itself, which partitions the search cache.
+ */
+export type RagScope = { account: string; namespace: string };
+
 export type UploadedFileInput = { originalname: string; buffer: Buffer };
 
 export type SearchHit = {
@@ -63,10 +69,10 @@ export class RagService {
     await this.store.ping();
   }
 
-  async ingestText(title: string | undefined, text: string) {
+  async ingestText(scope: RagScope, title: string | undefined, text: string) {
     await this.assertReady();
     const name = title?.trim() || defaultTextTitle();
-    return this.ingest({
+    return this.ingest(scope, {
       name,
       source: 'text',
       type: 'text',
@@ -75,18 +81,25 @@ export class RagService {
     });
   }
 
-  async ingestFiles(files: UploadedFileInput[]): Promise<FileResult[]> {
+  async ingestFiles(
+    scope: RagScope,
+    files: UploadedFileInput[],
+  ): Promise<FileResult[]> {
     await this.assertReady();
     const results: FileResult[] = [];
     for (const file of files) {
       // multer decodes names as latin1; restore UTF-8.
       const name = Buffer.from(file.originalname, 'latin1').toString('utf8');
-      results.push(await this.ingestFile(name, file.buffer));
+      results.push(await this.ingestFile(scope, name, file.buffer));
     }
     return results;
   }
 
-  private async ingestFile(name: string, buffer: Buffer): Promise<FileResult> {
+  private async ingestFile(
+    scope: RagScope,
+    name: string,
+    buffer: Buffer,
+  ): Promise<FileResult> {
     try {
       const ext = extensionOf(name);
       if (!isSupportedExtension(ext)) {
@@ -99,7 +112,7 @@ export class RagService {
         throw new RagRejectedError('The file is larger than 10 MB.');
       }
       const text = await extractFileText(ext, buffer);
-      const document = await this.ingest({
+      const document = await this.ingest(scope, {
         name,
         source: 'file',
         type: ext.slice(1),
@@ -131,13 +144,16 @@ export class RagService {
    * manifest last: only the manifest makes a document visible, and a failure
    * removes whatever was already written (spec 013, CA9).
    */
-  private async ingest(input: {
-    name: string;
-    source: 'text' | 'file';
-    type: string;
-    sizeBytes: number;
-    text: string;
-  }): Promise<DocumentRecord> {
+  private async ingest(
+    scope: RagScope,
+    input: {
+      name: string;
+      source: 'text' | 'file';
+      type: string;
+      sizeBytes: number;
+      text: string;
+    },
+  ): Promise<DocumentRecord> {
     const chunks = chunkText(
       input.text,
       this.config.chunkSize,
@@ -160,6 +176,7 @@ export class RagService {
     try {
       const vectors = await this.embedder.embed(chunks);
       await this.store.upsert(
+        scope.namespace,
         chunks.map((text, n) => ({
           id: chunkIds[n] as string,
           values: vectors[n] as number[],
@@ -175,7 +192,7 @@ export class RagService {
         chunks: chunks.length,
         createdAt,
       };
-      await this.store.upsert([
+      await this.store.upsert(scope.namespace, [
         {
           id: `doc:${id}`,
           // The manifest needs a vector; reuse the first chunk's. Searches must filter kind = chunk.
@@ -191,12 +208,14 @@ export class RagService {
           },
         },
       ]);
-      await this.invalidateCache();
+      await this.invalidateCache(scope);
       return document;
     } catch (error) {
-      await this.store.deleteIds([...chunkIds, `doc:${id}`]).catch(() => {
-        this.logger.error(`Cleanup failed for document ${id}`);
-      });
+      await this.store
+        .deleteIds(scope.namespace, [...chunkIds, `doc:${id}`])
+        .catch(() => {
+          this.logger.error(`Cleanup failed for document ${id}`);
+        });
       this.logger.error(
         `Ingestion of document ${id} failed: ${describe(error)}`,
       );
@@ -204,36 +223,41 @@ export class RagService {
     }
   }
 
-  async list(): Promise<DocumentRecord[]> {
-    return this.store.listDocuments();
+  async list(scope: RagScope): Promise<DocumentRecord[]> {
+    return this.store.listDocuments(scope.namespace);
   }
 
   /** Search results cached before a change to the corpus are no longer valid (spec 014, CA5). */
-  private async invalidateCache(): Promise<void> {
+  private async invalidateCache(scope: RagScope): Promise<void> {
     if (!this.cache) return;
     try {
-      await this.cache.clear('rag.search');
+      // Only this account's searches: another account's corpus did not change.
+      await this.cache.clear(scope.account, 'rag.search');
     } catch {
       this.logger.warn('Could not invalidate the search cache');
     }
   }
 
   /** Semantic search over the ingested chunks (rag.search tool). */
-  async search(query: string, topK = 5): Promise<SearchHit[]> {
-    return (await this.searchWithSource(query, topK)).hits;
+  async search(scope: RagScope, query: string, topK = 5): Promise<SearchHit[]> {
+    return (await this.searchWithSource(scope, query, topK)).hits;
   }
 
   /** Same as `search`, also telling which cache layer answered (spec 014). */
   async searchWithSource(
+    scope: RagScope,
     query: string,
     topK = 5,
   ): Promise<{ hits: SearchHit[]; cache?: CacheLayerName }> {
     const limit = Math.min(Math.max(Math.trunc(topK), 1), 10);
-    if (!this.cache) return { hits: await this.searchOrigin(query, limit) };
+    if (!this.cache) {
+      return { hits: await this.searchOrigin(scope, query, limit) };
+    }
     const { value, source } = await this.cache.getOrCompute(
       'rag.search',
+      scope.account,
       { query: query.trim().replace(/\s+/g, ' '), topK: limit },
-      () => this.searchOrigin(query, limit),
+      () => this.searchOrigin(scope, query, limit),
     );
     return source === 'origin'
       ? { hits: value }
@@ -241,6 +265,7 @@ export class RagService {
   }
 
   private async searchOrigin(
+    scope: RagScope,
     query: string,
     topK: number,
   ): Promise<SearchHit[]> {
@@ -248,12 +273,16 @@ export class RagService {
     const [vector] = await this.embedder.embed([query]);
     if (!vector) return [];
     const matches = await this.store.searchChunks(
+      scope.namespace,
       vector,
       Math.min(Math.max(Math.trunc(topK), 1), 10),
     );
     if (matches.length === 0) return [];
     const titles = new Map(
-      (await this.store.listDocuments()).map((d) => [d.id, d.name]),
+      (await this.store.listDocuments(scope.namespace)).map((d) => [
+        d.id,
+        d.name,
+      ]),
     );
     return matches
       .filter((m) => titles.has(m.docId))
@@ -266,8 +295,8 @@ export class RagService {
   }
 
   /** Metadata of every ingested source, without content (rag.list_sources tool). */
-  async listSources(): Promise<SourceSummary[]> {
-    return (await this.store.listDocuments()).map((d) => ({
+  async listSources(scope: RagScope): Promise<SourceSummary[]> {
+    return (await this.store.listDocuments(scope.namespace)).map((d) => ({
       id: d.id,
       title: d.name,
       kind: d.source,
@@ -275,12 +304,16 @@ export class RagService {
     }));
   }
 
-  /** Idempotent: removing a missing (or malformed) id succeeds. */
-  async remove(id: string): Promise<void> {
+  /**
+   * Idempotent: removing a missing (or malformed) id succeeds. A document of
+   * another account is, from this account's namespace, simply missing: nothing
+   * is removed and nothing is revealed (spec 016, CA9).
+   */
+  async remove(scope: RagScope, id: string): Promise<void> {
     if (!UUID.test(id)) return;
-    const chunkIds = await this.store.listIds(`chunk:${id}#`);
-    await this.store.deleteIds([...chunkIds, `doc:${id}`]);
-    await this.invalidateCache();
+    const chunkIds = await this.store.listIds(scope.namespace, `chunk:${id}#`);
+    await this.store.deleteIds(scope.namespace, [...chunkIds, `doc:${id}`]);
+    await this.invalidateCache(scope);
   }
 }
 

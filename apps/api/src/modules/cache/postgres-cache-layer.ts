@@ -37,18 +37,24 @@ export class PostgresCacheLayer implements CacheLayer {
     );
   }
 
-  async clear(scope?: CacheScope): Promise<number> {
+  async clear(account: string, scope?: CacheScope): Promise<number> {
+    const prefix = `${account}:`;
     const result = scope
-      ? await this.pool.query('DELETE FROM cache_entries WHERE scope = $1', [
-          scope,
-        ])
-      : await this.pool.query('DELETE FROM cache_entries');
+      ? await this.pool.query(
+          'DELETE FROM cache_entries WHERE scope = $1 AND starts_with(key, $2)',
+          [scope, prefix],
+        )
+      : await this.pool.query(
+          'DELETE FROM cache_entries WHERE starts_with(key, $1)',
+          [prefix],
+        );
     return result.rowCount ?? 0;
   }
 
-  async size(): Promise<number | null> {
+  async size(account: string): Promise<number | null> {
     const result = await this.pool.query<{ count: string }>(
-      'SELECT count(*) FROM cache_entries WHERE expires_at > now()',
+      'SELECT count(*) FROM cache_entries WHERE expires_at > now() AND starts_with(key, $1)',
+      [`${account}:`],
     );
     return Number(result.rows[0]?.count ?? 0);
   }

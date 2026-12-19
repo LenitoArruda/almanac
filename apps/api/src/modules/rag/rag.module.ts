@@ -8,7 +8,7 @@ import { PineconeVectorStore } from './vector-store.js';
 
 @Module({
   controllers: [RagController],
-  exports: [RagService],
+  exports: [RagService, RAG_STORE, RAG_EMBEDDER],
   providers: [
     { provide: RAG_CONFIG, useFactory: () => readRagConfig() },
     {

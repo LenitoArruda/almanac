@@ -7,6 +7,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAgentRuns } from "@/hooks/agents";
 import type { AgentRun, RunState, RunTransition } from "@/lib/api/types";
 import { formatDateTime, formatDuration, needsReply } from "@/lib/format";
+import { describeBlock } from "@/lib/guardrails";
+import { describeRunError, describeTokens } from "@/lib/run-limits";
 import { cn } from "@/lib/utils";
 
 const SOURCE: Record<AgentRun["source"], { label: string; tone: BadgeTone }> = {
@@ -14,6 +16,7 @@ const SOURCE: Record<AgentRun["source"], { label: string; tone: BadgeTone }> = {
   webhook: { label: "Webhook", tone: "warn" },
   cron: { label: "Schedule", tone: "info" },
   agent: { label: "Agent", tone: "neutral" },
+  chat: { label: "Chat", tone: "neutral" },
 };
 
 const STATE: Record<RunState, { label: string; tone: BadgeTone }> = {
@@ -28,10 +31,20 @@ const STATE: Record<RunState, { label: string; tone: BadgeTone }> = {
   achieved: { label: "Achieved", tone: "ok" },
   exhausted: { label: "Exhausted", tone: "warn" },
   failed: { label: "Failed", tone: "fail" },
+  blocked: { label: "Blocked", tone: "fail" },
 };
 
 function formatArgs(args: unknown): string {
   return typeof args === "string" ? args : JSON.stringify(args);
+}
+
+/** Milliseconds from the first transition to this one. */
+function offsetMs(transitions: RunTransition[], index: number): number {
+  const start = Date.parse(transitions[0]?.at ?? "");
+  const at = Date.parse(transitions[index]?.at ?? "");
+  return Number.isFinite(start) && Number.isFinite(at)
+    ? Math.max(0, at - start)
+    : 0;
 }
 
 function Timeline({ transitions }: { transitions: RunTransition[] }) {
@@ -48,11 +61,25 @@ function Timeline({ transitions }: { transitions: RunTransition[] }) {
               <span className="font-mono text-muted">
                 {t.iteration ? `#${t.iteration}` : "–"}
               </span>
+              <span
+                className="font-mono text-muted tabular-nums"
+                title="Time since the run started"
+              >
+                +{formatDuration(offsetMs(transitions, index))}
+              </span>
               <span>
                 {t.from ? `${STATE[t.from].label} → ` : "Start → "}
                 <strong>{STATE[t.to].label}</strong>
               </span>
               <span className="text-muted">{t.reason}</span>
+              {t.truncated ? (
+                <Badge
+                  tone="warn"
+                  title="The model reply was cut by the output token limit"
+                >
+                  Truncated
+                </Badge>
+              ) : null}
               {t.cache ? (
                 <Badge
                   tone="info"
@@ -117,13 +144,32 @@ function Column({
   );
 }
 
+/** Why a run was blocked: the stage and the category, never the content (spec 018). */
+function BlockedColumn({ run }: { run: AgentRun }) {
+  const block = describeBlock(run);
+  return (
+    <Column label="BLOCKED" tone="fail">
+      <p className="text-tag-fail">
+        {block.stage} · {block.category}
+      </p>
+      <p className="mt-1 text-muted">{block.explanation}</p>
+    </Column>
+  );
+}
+
+/** A run blocked at the input stage stored no input, so there is nothing to show. */
+const isWithheld = (run: AgentRun) =>
+  run.status === "blocked" && run.blockedStage === "input";
+
 function RunEntry({ run }: { run: AgentRun }) {
   const failed = run.status === "failed";
   const running = run.status === "running";
   const awaiting = run.status === "awaiting_approval";
   const rejected = run.status === "rejected";
+  const blocked = run.status === "blocked";
   const state = run.state ? STATE[run.state] : null;
   const source = SOURCE[run.source];
+  const tokens = describeTokens(run);
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -135,7 +181,7 @@ function RunEntry({ run }: { run: AgentRun }) {
                 ? "neutral"
                 : running
                   ? "info"
-                  : failed
+                  : failed || blocked
                     ? "fail"
                     : "ok"
           }
@@ -147,9 +193,11 @@ function RunEntry({ run }: { run: AgentRun }) {
               ? "Rejected"
               : running
                 ? "Running"
-                : failed
-                  ? "Failed"
-                  : "Succeeded"}
+                : blocked
+                  ? "Blocked"
+                  : failed
+                    ? "Failed"
+                    : "Succeeded"}
         </Badge>
         <Badge tone={source.tone}>
           {source.label}
@@ -157,7 +205,7 @@ function RunEntry({ run }: { run: AgentRun }) {
             ? ` · ${run.originAgentName}`
             : null}
         </Badge>
-        {state && !awaiting && !rejected ? (
+        {state && !awaiting && !rejected && !blocked ? (
           <Badge tone={state.tone} title="Loop state">
             State: {state.label}
           </Badge>
@@ -170,13 +218,32 @@ function RunEntry({ run }: { run: AgentRun }) {
         <span className="font-mono text-xs text-muted">
           {formatDuration(run.durationMs)}
         </span>
+        {tokens ? (
+          <span className="font-mono text-xs text-muted" title={tokens.title}>
+            {tokens.label}
+          </span>
+        ) : null}
+        {run.outputTruncated ? (
+          <Badge
+            tone="warn"
+            title="A model reply was cut by the output token limit"
+          >
+            Output truncated
+          </Badge>
+        ) : null}
         <time dateTime={run.createdAt} className="ml-auto text-xs text-muted">
           {formatDateTime(run.createdAt)}
         </time>
       </div>
       <div className="grid gap-x-8 gap-y-2 md:grid-cols-2">
         <Column label="INPUT">
-          <Markdown>{run.input}</Markdown>
+          {isWithheld(run) ? (
+            <span className="text-muted">
+              Withheld: the content was blocked before it was stored.
+            </span>
+          ) : (
+            <Markdown>{run.input}</Markdown>
+          )}
         </Column>
         {awaiting ? (
           <Column label="OUTPUT">
@@ -193,10 +260,12 @@ function RunEntry({ run }: { run: AgentRun }) {
           <Column label="OUTPUT">
             <span className="text-muted">In progress…</span>
           </Column>
+        ) : blocked ? (
+          <BlockedColumn run={run} />
         ) : failed ? (
           <Column label="ERROR" tone="fail">
             <span className="text-tag-fail whitespace-pre-wrap">
-              {run.error ?? "The run failed."}
+              {describeRunError(run.error)}
             </span>
           </Column>
         ) : (
@@ -234,11 +303,13 @@ function ConversationItem({ runs }: { runs: AgentRun[] }) {
   const failed = latest.status === "failed";
   const awaiting = latest.status === "awaiting_approval";
   const rejected = latest.status === "rejected";
+  const blocked = latest.status === "blocked";
   const pending =
     latest.status === "succeeded" && needsReply(latest.output ?? "");
   // The agent's answer to run N is the question the user's next message answers.
   const clarifications = runs.flatMap((run, index) => {
-    const answer = runs[index + 1]?.input;
+    const next = runs[index + 1];
+    const answer = next && isWithheld(next) ? "(withheld)" : next?.input;
     const isLast = index === runs.length - 1;
     if (run.status !== "succeeded") return [];
     if (answer === undefined && !(isLast && pending)) return [];
@@ -250,7 +321,7 @@ function ConversationItem({ runs }: { runs: AgentRun[] }) {
         <Badge tone="info">Conversation</Badge>
         <Badge
           tone={
-            failed
+            failed || blocked
               ? "fail"
               : awaiting || pending
                 ? "warn"
@@ -260,18 +331,26 @@ function ConversationItem({ runs }: { runs: AgentRun[] }) {
           }
         >
           <Dot />
-          {failed
-            ? "Failed"
-            : awaiting
-              ? "Awaiting approval"
-              : rejected
-                ? "Rejected"
-                : pending
-                  ? "Waiting for reply"
-                  : "Succeeded"}
+          {blocked
+            ? "Blocked"
+            : failed
+              ? "Failed"
+              : awaiting
+                ? "Awaiting approval"
+                : rejected
+                  ? "Rejected"
+                  : pending
+                    ? "Waiting for reply"
+                    : "Succeeded"}
         </Badge>
         <span className="font-mono text-xs text-muted">
           {runs.length} messages
+        </span>
+        <span
+          className="font-mono text-xs text-muted"
+          title="Total time of all messages"
+        >
+          {formatDuration(runs.reduce((sum, run) => sum + run.durationMs, 0))}
         </span>
         <time
           dateTime={latest.createdAt}
@@ -286,15 +365,31 @@ function ConversationItem({ runs }: { runs: AgentRun[] }) {
           <p className="font-mono text-[0.6875rem] tracking-wide text-muted">
             OBJECTIVE
           </p>
-          <Markdown>{first.input}</Markdown>
+          {isWithheld(first) ? (
+            <span className="text-muted">
+              Withheld: the content was blocked before it was stored.
+            </span>
+          ) : (
+            <Markdown>{first.input}</Markdown>
+          )}
         </div>
 
-        {failed ? (
+        {blocked ? (
+          <div className="space-y-1">
+            <p className="font-mono text-[0.6875rem] tracking-wide text-tag-fail">
+              BLOCKED
+            </p>
+            <p className="text-tag-fail">
+              {describeBlock(latest).stage} · {describeBlock(latest).category}
+            </p>
+            <p className="text-muted">{describeBlock(latest).explanation}</p>
+          </div>
+        ) : failed ? (
           <div className="space-y-1">
             <p className="font-mono text-[0.6875rem] tracking-wide text-tag-fail">
               ERROR
             </p>
-            <p className="text-tag-fail">{latest.error ?? "The run failed."}</p>
+            <p className="text-tag-fail">{describeRunError(latest.error)}</p>
           </div>
         ) : awaiting && latest.plan ? (
           <ApprovalPrompt
