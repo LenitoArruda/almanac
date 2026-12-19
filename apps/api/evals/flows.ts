@@ -24,5 +24,6 @@ export const REQUIRED_FLOWS = [
   'cron',
   'mcp-agents',
   'chat',
+  'personal-ai',
   'telemetry',
 ] as const;

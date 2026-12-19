@@ -11,6 +11,7 @@ import { AgentsListPage } from "@/pages/agents-list-page";
 import { ChatPage } from "@/pages/chat-page";
 import { LiveAgentsPage } from "@/pages/live-agents-page";
 import { LoginPage } from "@/pages/login-page";
+import { PersonalAiPage } from "@/pages/personal-ai-page";
 import { RagPage } from "@/pages/rag-page";
 import { SignupPage } from "@/pages/signup-page";
 
@@ -43,6 +44,8 @@ export function createRoutes(options: { initialUser?: AuthUser } = {}) {
             },
             // Full screen too, no shell: just the conversation (spec 040).
             { path: "chat", element: <ChatPage /> },
+            // Its own product surface, outside the shell and not in the menu (spec 042).
+            { path: "personal-ai", element: <PersonalAiPage /> },
             {
               element: <AppShell />,
               children: [

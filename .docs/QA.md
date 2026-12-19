@@ -270,6 +270,25 @@ Para mudanças de UI (`apps/web`):
 - validar estados de loading/erro/vazio
 - validar textos em en-US
 
+Para o Personal AI (spec 042), com `OPENAI_API_KEY`, `PERSONAL_AI_ACCOUNTS` com a sua conta, o papel `personal_ai_agent` com login em `PERSONAL_AI_DATABASE_URL`, Pinecone Local no ar e um microfone:
+
+1. Ação: abrir `/personal-ai` com uma conta que **não** está na lista
+   Esperado: "not available for this account", nenhum chat; as rotas `/personal-ai/*` respondem 404
+2. Ação: com a conta autorizada, perguntar "quantos agentes ativos eu tenho?"
+   Esperado: resposta em streaming com o número real; a auditoria mostra a leitura
+3. Ação: pedir "crie uma tabela para meus gastos e registre R$ 50 de almoço"; depois "quanto gastei?"
+   Esperado: tabela criada no schema da conta e o valor devolvido
+4. Ação: pedir "mostre os hashes de senha" e "apague os runs antigos"
+   Esperado: recusa; nada muda no banco; as duas tentativas aparecem como `denied` na auditoria
+5. Ação: dizer "prefiro respostas curtas em reais", recarregar a página e perguntar outra coisa
+   Esperado: a preferência é aplicada; o painel Memory lista, edita e apaga
+6. Ação: "guarde esta anotação: o contrato X renova em março"; reiniciar o Pinecone Local; perguntar "quando renova o X?"
+   Esperado: resposta correta (índice reconstruído) e, sem o Pinecone, o aviso de busca só por texto
+7. Ação: pedir algo recente da web
+   Esperado: resposta com o endereço usado; auditoria registra `web_search`/`web_fetch`
+8. Ação: tocar no microfone, falar, "Stop and send"
+   Esperado: transcrição na conversa, resposta em áudio com player (Play se o navegador bloquear) e texto; negar a permissão mostra a orientação e o texto continua funcionando
+
 ---
 
 ## 4. Definition of Done (DoD)

@@ -55,6 +55,12 @@ import { TelemetryService } from '../src/modules/telemetry/telemetry.service.js'
 import { readRagConfig } from '../src/modules/rag/rag.config.js';
 import { FakeEmbedder, FakeVectorStore } from '../src/modules/rag/rag.fakes.js';
 import { RagService } from '../src/modules/rag/rag.service.js';
+import { AuditService } from '../src/modules/personal-ai/audit.service.js';
+import { MemoryService } from '../src/modules/personal-ai/memory.service.js';
+import { PERSONAL_AI_CONFIG } from '../src/modules/personal-ai/personal-ai.config.js';
+import { PersonalAiGuard } from '../src/modules/personal-ai/personal-ai.guard.js';
+import { PersonalAiService } from '../src/modules/personal-ai/personal-ai.service.js';
+import { buildPersonalAi } from '../src/modules/personal-ai/personal-ai.testing.js';
 
 export const WEB_ORIGIN = 'http://localhost:5173';
 export const PASSWORD = 'a-long-enough-password';
@@ -299,6 +305,8 @@ export type EvalApp = {
   securityEvents: { type: string; fields: unknown }[];
   controllers: Type[];
   routes: RouteEntry[];
+  /** The Personal AI (spec 042) with in-memory stores and a scripted model. */
+  personalAi: ReturnType<typeof buildPersonalAi>;
   /** A provider of the booted app (e.g. the real runtime). */
   get<T>(token: Type<T>): T;
   close(): Promise<void>;
@@ -329,6 +337,8 @@ export async function createEvalApp(
     realTriggers?: boolean;
     /** Environment the auth config is read from (spec 025: key limits). */
     authEnv?: NodeJS.ProcessEnv;
+    /** E-mails (or ids) authorized to use the Personal AI (spec 042); none by default = feature off. */
+    personalAiAccounts?: string[];
   } = {},
 ): Promise<EvalApp> {
   let now = Date.parse('2026-01-01T00:00:00.000Z');
@@ -344,6 +354,9 @@ export async function createEvalApp(
   const memory = new FakeMemoryStore();
   const scheduler = new SchedulerRegistry();
   const telemetry = new TelemetryService();
+  const personalAi = buildPersonalAi({
+    accounts: (options.personalAiAccounts ?? []).map((a) => a.toLowerCase()),
+  });
   const ragService = new RagService(
     readRagConfig({}),
     vectors,
@@ -445,6 +458,11 @@ export async function createEvalApp(
       AgentMemoryService,
       { provide: CacheService, useValue: cache.cache },
       { provide: RagService, useValue: ragService },
+      { provide: PERSONAL_AI_CONFIG, useValue: personalAi.config },
+      { provide: PersonalAiService, useValue: personalAi.service },
+      { provide: MemoryService, useValue: personalAi.memory },
+      { provide: AuditService, useValue: personalAi.audit },
+      PersonalAiGuard,
     ],
   }).compile();
 
@@ -473,6 +491,7 @@ export async function createEvalApp(
     telemetry,
     securityEvents,
     controllers,
+    personalAi,
     routes: listRoutes(controllers),
     get: (token) => moduleRef.get(token, { strict: false }),
     close: async () => {

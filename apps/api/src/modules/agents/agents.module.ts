@@ -37,6 +37,6 @@ import { TelemetryBusModule } from '../telemetry/telemetry-bus.module.js';
     AgentRuntimeService,
     AgentTriggerService,
   ],
-  exports: [AgentsService, AgentsRepository, AgentRunsRepository],
+  exports: [AgentsService, AgentsRepository, AgentRunsRepository, RunAdmission],
 })
 export class AgentsModule {}

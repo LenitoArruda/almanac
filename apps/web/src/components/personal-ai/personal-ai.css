@@ -1,0 +1,531 @@
+/* Personal AI: its own visual identity. Every rule is scoped under .pai-root
+   so nothing here reaches the console (spec 042). */
+.pai-root {
+  --pai-bg: #14110e;
+  --pai-bg-2: #1b1713;
+  --pai-surface: #221d18;
+  --pai-line: #3a3229;
+  --pai-text: #f1e8da;
+  --pai-muted: #b0a28f;
+  --pai-amber: #f0b04a;
+  --pai-amber-deep: #c9852a;
+  --pai-on-amber: #1d1408;
+  --pai-danger: #f08a7a;
+  --pai-ok: #a9d39a;
+  --pai-serif:
+    "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia,
+    serif;
+  --pai-sans:
+    ui-rounded, "Avenir Next", "Segoe UI Variable Text", "Segoe UI", system-ui,
+    sans-serif;
+
+  position: fixed;
+  inset: 0;
+  color-scheme: dark;
+  background:
+    radial-gradient(70rem 36rem at 50% -10%, #2b2117 0%, transparent 60%),
+    var(--pai-bg);
+  color: var(--pai-text);
+  font-family: var(--pai-sans);
+  font-size: 16px;
+  line-height: 1.55;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.pai-root *,
+.pai-root *::before,
+.pai-root *::after {
+  box-sizing: border-box;
+}
+.pai-root :focus-visible {
+  outline: 2px solid var(--pai-amber);
+  outline-offset: 2px;
+}
+.pai-root .pai-serif {
+  font-family: var(--pai-serif);
+}
+.pai-root .pai-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.pai-root .pai-center {
+  margin: auto;
+  max-width: 28rem;
+  padding: 2rem 1.5rem;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.9rem;
+}
+.pai-root .pai-h1 {
+  font-size: 1.6rem;
+  line-height: 1.25;
+  margin: 0;
+  font-weight: 500;
+}
+.pai-root .pai-spinner {
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  border: 2px solid var(--pai-line);
+  border-top-color: var(--pai-amber);
+  animation: pai-spin 0.9s linear infinite;
+}
+.pai-root .pai-skeleton {
+  width: 14rem;
+  height: 0.7rem;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--pai-surface),
+    var(--pai-line),
+    var(--pai-surface)
+  );
+  background-size: 200% 100%;
+  animation: pai-shimmer 1.6s ease-in-out infinite;
+}
+
+.pai-root .pai-app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.pai-root .pai-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: max(0.75rem, env(safe-area-inset-top))
+    max(1rem, env(safe-area-inset-right)) 0.75rem
+    max(1rem, env(safe-area-inset-left));
+}
+.pai-root .pai-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 1.2rem;
+  letter-spacing: 0.01em;
+}
+.pai-root .pai-brand-mark {
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 35% 35%,
+    #ffd89a,
+    var(--pai-amber-deep)
+  );
+  box-shadow: 0 0 14px 2px rgba(240, 176, 74, 0.45);
+}
+.pai-root .pai-header-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.pai-root .pai-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.pai-root .pai-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pai-root .pai-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.5rem max(1rem, env(safe-area-inset-right)) 1rem
+    max(1rem, env(safe-area-inset-left));
+}
+.pai-root .pai-empty {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  gap: 0.6rem;
+  padding: 2rem 0;
+}
+.pai-root .pai-hello {
+  font-size: clamp(1.9rem, 6vw, 2.9rem);
+  font-weight: 400;
+  line-height: 1.15;
+  margin: 0;
+}
+
+.pai-root .pai-log {
+  max-width: 44rem;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.4rem;
+  padding-bottom: 0.5rem;
+}
+.pai-root .pai-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-width: 100%;
+  animation: pai-rise 0.28s ease-out both;
+}
+.pai-root .pai-msg-user {
+  align-self: flex-end;
+  max-width: 85%;
+  background: var(--pai-surface);
+  border: 1px solid var(--pai-line);
+  border-radius: 1.2rem 1.2rem 0.35rem 1.2rem;
+  padding: 0.65rem 1rem;
+}
+.pai-root .pai-msg-ai {
+  border-left: 2px solid var(--pai-amber-deep);
+  padding-left: 1rem;
+}
+.pai-root .pai-msg-error {
+  border-left-color: var(--pai-danger);
+}
+.pai-root .pai-msg-error .pai-text {
+  color: var(--pai-danger);
+}
+.pai-root .pai-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pai-root .pai-msg-ai .pai-text {
+  font-size: 1.08rem;
+  line-height: 1.65;
+}
+.pai-root .pai-voice-tag {
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--pai-amber);
+}
+.pai-root .pai-note {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--pai-muted);
+}
+.pai-root .pai-note-error {
+  color: var(--pai-danger);
+}
+.pai-root .pai-thinking {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--pai-muted);
+  font-style: italic;
+}
+.pai-root .pai-dots {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--pai-amber);
+  animation: pai-pulse 1.2s ease-in-out infinite;
+}
+.pai-root .pai-audio {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pai-root .pai-chip,
+.pai-root .pai-link {
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.pai-root .pai-chip {
+  min-height: 2.25rem;
+  padding: 0.3rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid var(--pai-line);
+  background: var(--pai-bg-2);
+  color: var(--pai-text);
+}
+.pai-root .pai-chip:hover:not(:disabled) {
+  border-color: var(--pai-amber-deep);
+}
+.pai-root .pai-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.pai-root .pai-chip-amber {
+  background: var(--pai-amber);
+  border-color: var(--pai-amber);
+  color: var(--pai-on-amber);
+  font-weight: 600;
+}
+.pai-root .pai-chip-danger {
+  border-color: var(--pai-danger);
+  color: var(--pai-danger);
+}
+.pai-root .pai-link {
+  align-self: flex-start;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--pai-amber);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.pai-root .pai-dock {
+  width: 100%;
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 0.5rem max(1rem, env(safe-area-inset-right))
+    max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.pai-root .pai-form,
+.pai-root .pai-recording {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+  background: var(--pai-surface);
+  border: 1px solid var(--pai-line);
+  border-radius: 1.6rem;
+  padding: 0.5rem;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+.pai-root .pai-form:focus-within {
+  border-color: var(--pai-amber-deep);
+}
+.pai-root .pai-input {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  max-height: 9rem;
+  field-sizing: content;
+  background: transparent;
+  border: 0;
+  color: var(--pai-text);
+  font: inherit;
+  padding: 0.55rem 0.75rem;
+}
+.pai-root .pai-input::placeholder {
+  color: var(--pai-muted);
+}
+.pai-root .pai-form .pai-input:focus-visible {
+  outline: none;
+}
+.pai-root .pai-input-box {
+  width: 100%;
+  background: var(--pai-bg);
+  border: 1px solid var(--pai-line);
+  border-radius: 0.7rem;
+}
+.pai-root .pai-round {
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--pai-line);
+  background: var(--pai-bg-2);
+  color: var(--pai-text);
+  cursor: pointer;
+}
+.pai-root .pai-round:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.pai-root .pai-round-send {
+  background: var(--pai-amber);
+  border-color: var(--pai-amber);
+  color: var(--pai-on-amber);
+}
+.pai-root .pai-round-stop {
+  background: var(--pai-danger);
+  border-color: var(--pai-danger);
+  color: #2a0d08;
+}
+.pai-root .pai-recording {
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 0.7rem 1rem;
+}
+.pai-root .pai-rec-dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: var(--pai-danger);
+  animation: pai-pulse 1s ease-in-out infinite;
+}
+.pai-root .pai-rec-time {
+  font-variant-numeric: tabular-nums;
+  color: var(--pai-amber);
+}
+.pai-root .pai-rec-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 0.5rem;
+}
+.pai-root .pai-mic-error {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--pai-danger);
+  padding: 0 0.75rem;
+}
+
+.pai-root .pai-panel {
+  width: 24rem;
+  max-width: 100%;
+  border-left: 1px solid var(--pai-line);
+  background: var(--pai-bg-2);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.pai-root .pai-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--pai-line);
+}
+.pai-root .pai-tabs {
+  display: flex;
+  gap: 0.25rem;
+}
+.pai-root .pai-tab {
+  font: inherit;
+  font-size: 0.88rem;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--pai-muted);
+  padding: 0.3rem 0.6rem;
+  cursor: pointer;
+}
+.pai-root .pai-tab[aria-selected="true"] {
+  color: var(--pai-text);
+  border-bottom-color: var(--pai-amber);
+}
+.pai-root .pai-panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 1rem;
+}
+.pai-root .pai-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.pai-root .pai-card {
+  background: var(--pai-surface);
+  border: 1px solid var(--pai-line);
+  border-radius: 0.9rem;
+  padding: 0.75rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.pai-root .pai-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.76rem;
+  color: var(--pai-muted);
+}
+.pai-root .pai-card-text {
+  margin: 0;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+.pai-root .pai-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.pai-root .pai-badge {
+  border: 1px solid var(--pai-line);
+  border-radius: 999px;
+  padding: 0 0.55rem;
+  color: var(--pai-text);
+  text-transform: capitalize;
+}
+.pai-root .pai-outcome-ok {
+  color: var(--pai-ok);
+  border-color: var(--pai-ok);
+}
+.pai-root .pai-outcome-denied {
+  color: var(--pai-amber);
+  border-color: var(--pai-amber);
+}
+.pai-root .pai-outcome-error {
+  color: var(--pai-danger);
+  border-color: var(--pai-danger);
+}
+
+@media (max-width: 720px) {
+  .pai-root .pai-panel {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    z-index: 5;
+    border-left: 0;
+    padding-top: env(safe-area-inset-top);
+  }
+  .pai-root .pai-msg-user {
+    max-width: 92%;
+  }
+}
+
+@keyframes pai-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes pai-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+@keyframes pai-pulse {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+@keyframes pai-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pai-root *,
+  .pai-root *::before,
+  .pai-root *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

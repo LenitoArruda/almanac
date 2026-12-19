@@ -26,7 +26,9 @@ const concretePath = (route: RouteEntry) =>
 const MCP = (route: RouteEntry) => route.path === '/mcp';
 // Routes only a browser session may call: they answer 403 to an API key (spec 025; the chat, spec 040).
 const MANAGES_KEYS = (route: RouteEntry) =>
-  route.path.startsWith('/api-keys') || route.path === '/chat';
+  route.path.startsWith('/api-keys') ||
+  route.path === '/chat' ||
+  route.path.startsWith('/personal-ai');
 
 function send(
   env: EvalApp,
